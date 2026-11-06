@@ -7,6 +7,7 @@ watch.py
 notify.py
 reply.py
 prices.json
+metrics.py
 CODER.md
 REVIEWER.md
 harness-files

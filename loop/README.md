@@ -131,12 +131,13 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 | `CODER.md` | The coder's prompt: the loop protocol for the coder role. |
 | `REVIEWER.md` | The reviewer's prompt: the loop protocol for the reviewer role. |
 | `project.template.md` | The template for `.loop/project.md`, the project overlay. It holds prose only. |
-| `interactive.template.md` | The template for the interactive section of `CLAUDE.md` and `AGENTS.md`. The section tells an interactive agent to orient a new person, to refine and assign beads, and not to implement them. |
+| `interactive.template.md` | The template for the interactive section of `CLAUDE.md` and `AGENTS.md`. The section tells an interactive agent to orient a new person, to refine and assign beads, and not to implement them. It also defines how to record the human time and the escaped bugs. |
 | `watch.py` | The watcher. It shows a live session log as one line per tool call. |
 | `notify.py` | The Telegram send command. `run.sh` calls it to send short messages to the human about the loop. |
 | `reply.py` | The reply reader. It turns the human's Telegram replies to decision messages into bead notes and assignments. |
 | `config.py` | The one reader of `.loop/loop.toml`, the local configuration. It checks the file and prints its values. See [Configuration](#configuration). |
 | `harness-files` | The one list of the files that `bootstrap.sh` and `update.sh` copy into `.loop/`, one name per line. A new harness file needs one line in this list and no other change. |
+| `metrics.py` | The workload report. It shows the human time, lead time, review returns, escapes and token cost of each bead. |
 | `../skills/dev-env-setup/scripts/queue.sh` | The queue script. It shows one agent's in-progress, ready and blocked beads. |
 | `tests/` | Tests for `watch.py`, `run.sh`, the setup scripts and the prompts. |
 
@@ -440,6 +441,30 @@ The dollar figure is Claude Code's API-equivalent estimate, not a bill. Codex on
 - `bd` is still locked after three tries.
 
 A missing cost note never stops the loop. The note needs `uv` to run `watch.py`. Agents route on the state dimensions, not on notes, so a cost note never changes what a session does.
+
+### Workload metrics
+
+`metrics.py` reports five measurements for each bead:
+
+- Human time: the sum of the `Human time: <n>m <activity>` notes.
+- Lead time: the time from the first `State change: loop → coding` event to the merge.
+- Review returns: the number of `Review round <n> failed:` notes.
+- Escapes: the number of bug beads with the label `escaped` and a `discovered-from` dependency on the bead.
+- Token cost: the sum of the `Session cost:` notes of both agents.
+
+Run it in the primary checkout:
+
+```bash
+uv run .loop/metrics.py
+```
+
+By default, the table shows the beads with a merged pull request. The `--all` option also shows beads in flight, with blank cells where data is missing. The `--since YYYY-MM-DD` option limits the report to beads merged on or after that date. The `--json` option prints the same data as JSON, and `--by-agent` separates the coder's cost from the reviewer's.
+
+The script reads the queue with `bd list --all --json`. It reads each pull request with `gh pr view <n> --json mergedAt`, as the account in `GITHUB_ACCOUNT`. If `gh` fails, the script prints a warning, leaves the lead time blank and continues.
+
+The lead time comes from the merge time of the pull request. A bead with no pull request, as in `local` mode, uses its close time, and the cell has a `*`. A `Session cost:` note with no dollar figure, for example `cost unknown (fw)`, marks the cost with a `+`.
+
+The interactive section of `CLAUDE.md` and `AGENTS.md` defines the two recording conventions. The agent asks the person for the minutes of a refine, troubleshoot or merge, then writes a `Human time:` note. When someone finds a problem in merged work, the agent creates a bug bead. The bead has the label `escaped` and a `discovered-from` dependency on the original bead.
 
 ## Running an agent on Fireworks (fw)
 
