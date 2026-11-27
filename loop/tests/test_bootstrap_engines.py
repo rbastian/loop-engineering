@@ -47,18 +47,49 @@ def test_fw_engines_and_models_go_into_project_md(tmp_path):
     assert "\nREVIEWER_MODEL=kimi-latest\n" in text
 
 
-def test_codex_for_the_coder_is_rejected(tmp_path):
+def test_codex_and_agy_engines_go_into_project_md(tmp_path):
+    project = tmp_path / "proj"
+    run_bootstrap(
+        tmp_path,
+        project,
+        {
+            "LOOP_CODER_ENGINE": "codex",
+            "LOOP_CODER_MODEL": "",
+            "LOOP_REVIEWER_ENGINE": "agy",
+            "LOOP_REVIEWER_MODEL": "gemini-4-neon-high",
+        },
+        extra_stubs=("codex", "agy"),
+    )
+    text = (project / ".loop" / "project.md").read_text()
+    assert "\nCODER_ENGINE=codex\n" in text
+    assert "\nCODER_MODEL=\n" in text
+    assert "\nREVIEWER_ENGINE=agy\n" in text
+    assert "\nREVIEWER_MODEL=gemini-4-neon-high\n" in text
+
+
+def test_unknown_engine_for_the_coder_is_rejected(tmp_path):
     project = tmp_path / "proj"
     result = run_bootstrap(
         tmp_path,
         project,
-        {"LOOP_CODER_ENGINE": "codex"},
+        {"LOOP_CODER_ENGINE": "gemini"},
         check=False,
-        extra_stubs=("codex",),
     )
     assert result.returncode == 1
     assert "LOOP_CODER_ENGINE" in result.stdout
     assert not (project / ".loop" / "project.md").exists()
+
+
+def test_agy_is_a_required_tool_when_an_agent_uses_it(tmp_path):
+    project = tmp_path / "proj"
+    result = run_bootstrap(
+        tmp_path,
+        project,
+        {"LOOP_REVIEWER_ENGINE": "agy"},
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "agy not found" in result.stdout
 
 
 @pytest.mark.parametrize("role", ["CODER", "REVIEWER"])

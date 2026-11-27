@@ -9,12 +9,12 @@
 # The agent names and worktree paths come from .loop/project.md.
 # CODER_ENGINE, CODER_MODEL, REVIEWER_ENGINE and REVIEWER_MODEL in
 # .loop/project.md pick each agent's CLI and model. The environment variables
-# of the same names override them for one start. The coder runs on claude or
-# fw, the reviewer on claude, codex or fw. A missing or empty field gives the
-# default: engine claude, model claude-opus-5-5 for the coder and
-# claude-sonnet-5-5 for the reviewer on claude, so the reviewer reviews with a
-# different model. On codex the model has no default, and run.sh uses the
-# plan's default model. fw has no default model, so an agent on fw needs one.
+# of the same names override them for one start. Both roles run on claude,
+# codex, fw or agy. A missing or empty field gives the default: engine claude,
+# model claude-opus-5-5 for the coder and claude-sonnet-5-5 for the reviewer
+# on claude, so the reviewer reviews with a different model. On codex and agy
+# the model has no default, and run.sh uses the CLI's default model. fw has no
+# default model, so an agent on fw needs one.
 # Must run inside a herdr pane. Refuses to run twice for the same project.
 set -euo pipefail
 
@@ -64,6 +64,9 @@ pick_engine() {
         claude) model="${model:-$2}" ;;
         codex)
             command -v codex >/dev/null 2>&1 || { echo "ERROR: $engine_var=codex, but codex is not installed"; exit 1; }
+            ;;
+        agy)
+            command -v agy >/dev/null 2>&1 || { echo "ERROR: $engine_var=agy, but agy is not installed"; exit 1; }
             ;;
         fw)
             command -v fw >/dev/null 2>&1 || { echo "ERROR: $engine_var=fw, but fw is not on PATH (usually ~/.local/bin/fw)"; exit 1; }

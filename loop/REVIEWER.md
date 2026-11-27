@@ -100,13 +100,14 @@ The round number `<n>` is the value of `bd state <id> round` plus one. No value 
    Use the criterion numbers from the bead. If the bead has no numbered criteria, number them in the order that they appear, and say so in the evidence note. Phase 2 writes the outcomes in one `Acceptance evidence:` note, one entry per criterion, for example `Acceptance evidence: 1 verified by test_x; 2 verified by running <command>; 3 trusted: coder's note 'Acceptance 3: ...'`. In `pr` mode, each Phase 2 `gh pr comment` carries the same entries as a table under `### Acceptance evidence`, one row per criterion, for example `| 3 | trusted | coder's note 'Acceptance 3: ...' |`.
 5. Review the change against `$BASE` with the default method for your engine. You always run it, on every branch. `run.sh` exports the engine as `$LOOP_ENGINE`:
    - `codex` → run `codex exec review --base "$BASE"` on the branch HEAD. It runs for minutes, so give the command a long tool timeout, and read its whole output before you decide anything.
+   - `agy` → run a structured review of `git diff "$BASE"...HEAD` and every changed file (spawning a read-only `research` subagent with `invoke_subagent` for an independent pass when available, and waiting for it to return before you decide anything), checking correctness, spec and acceptance-criteria compliance, tests, trap-list items and unrelated edits. Name the method `agy-review` in `Review summary:` and PR comments.
    - anything else → run the `/code-review` skill at **high** effort on the branch against `$BASE`.
 
-   Wait in this session until every agent that `/code-review` starts returns. Do not schedule a later turn with `ScheduleWakeup`, `CronCreate` or `/loop`.
+   Wait in this session until every agent that `/code-review` or `agy-review` starts returns. Do not schedule a later turn with `schedule`, `ScheduleWakeup`, `CronCreate` or `/loop`.
 
    Count the findings that the method returns, and how many of them are blocking. The `Review summary:` note gives that count. Then do the checks that the Project section gives for the files that the branch changes. Those checks add to the default method. They never replace it, and they never let you skip it.
 
-   If the default method cannot run (the skill errors out or times out, or `codex` is not on `PATH`), do not review by hand instead. Go to "Review not run" in Phase 2.
+   If the default method cannot run (the skill errors out or times out, `codex` is not on `PATH`, or `git diff` fails), do not review by hand instead. Go to "Review not run" in Phase 2.
 
    Either way the findings are yours to weigh: blocking or non-blocking by the rules below, never a reason to edit code.
 6. **Run the full gate (Project section) on the branch HEAD.**

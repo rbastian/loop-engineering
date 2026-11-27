@@ -42,8 +42,8 @@ SCHEMA = {
 
 ALLOWED = {
     "ship.mode": ("pr", "local"),
-    "coder.engine": ("claude", "fw"),
-    "reviewer.engine": ("claude", "codex", "fw"),
+    "coder.engine": ("claude", "codex", "fw", "agy"),
+    "reviewer.engine": ("claude", "codex", "fw", "agy"),
 }
 
 PATHS = ("project.primary", "coder.worktree", "reviewer.worktree")

@@ -20,12 +20,12 @@
 #                        number with an optional suffix s, m, h or d. 0 means no
 #                        limit. Time while the Mac sleeps counts too.
 #   LOOP_ENGINE          Which agent CLI runs each session: claude (default),
-#                        codex, or fw (Claude Code on a Fireworks model, through
-#                        the fw launcher). Any other value stops the loop at
-#                        startup.
+#                        codex, fw (Claude Code on a Fireworks model, through
+#                        the fw launcher), or agy (Antigravity CLI). Any other
+#                        value stops the loop at startup.
 #   LOOP_MODEL           Model for each session. Defaults to claude-opus-5-5 on
-#                        the claude engine; on codex it has no default, and an
-#                        unset one means the default model of the ChatGPT plan.
+#                        the claude engine; on codex and agy it has no default,
+#                        and an unset one means the CLI's default model.
 #                        fw needs it, for example deepseek-flash-latest[1m].
 #   LOOP_OVERLAY         Project overlay appended to the prompt (default:
 #                        project.md beside PROMPT_FILE; "none" disables it).
@@ -70,12 +70,13 @@ CLAUDE_DISALLOWED_TOOLS=(ScheduleWakeup CronCreate)
 case "$ENGINE" in
     claude) MODEL="${LOOP_MODEL:-claude-opus-5-5}" ;;
     codex) MODEL="${LOOP_MODEL:-}" ;;
+    agy) MODEL="${LOOP_MODEL:-}" ;;
     fw)
         MODEL="${LOOP_MODEL:-}"
         [ -n "$MODEL" ] || { echo "ERROR: LOOP_ENGINE=fw needs LOOP_MODEL, for example deepseek-flash-latest[1m]"; exit 1; }
         ;;
     *)
-        echo "ERROR: LOOP_ENGINE must be claude, codex or fw (got: $ENGINE)"
+        echo "ERROR: LOOP_ENGINE must be claude, codex, fw or agy (got: $ENGINE)"
         exit 1
         ;;
 esac
@@ -421,6 +422,8 @@ harness_label() {
         echo "$harness/$2"
     elif [ "$1" = codex ]; then
         echo "$harness/codex default"
+    elif [ "$1" = agy ]; then
+        echo "$harness/agy default"
     else
         echo "$harness/?"
     fi
@@ -642,6 +645,14 @@ while true; do
             AGENT_CMD+=(-m "$MODEL")
         fi
         AGENT_CMD+=("$PROMPT")
+    elif [ "$ENGINE" = "agy" ]; then
+        AGENT_CMD=(agy -p "$PROMPT" --dangerously-skip-permissions)
+        if [ -n "$MODEL" ]; then
+            AGENT_CMD+=(--model "$MODEL")
+        fi
+        if [ -n "${LOOP_STREAM_LOG:-}" ]; then
+            AGENT_CMD+=(--output-format stream-json)
+        fi
     else
         if [ "$ENGINE" = "fw" ]; then
             AGENT_CMD=(fw --model "$MODEL" -- -p "$PROMPT")

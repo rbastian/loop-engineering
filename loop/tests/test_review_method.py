@@ -81,6 +81,7 @@ def test_step_5_always_runs_the_default_method():
     text = step(5)
     assert "always" in text
     assert 'codex exec review --base "$BASE"' in text
+    assert "agy-review" in text
     assert "`/code-review`" in text and "**high**" in text
     assert "add" in text and "never replace" in text.lower()
     assert "Review not run" in text
