@@ -27,6 +27,10 @@
 #                        the claude engine; on codex and agy it has no default,
 #                        and an unset one means the CLI's default model.
 #                        fw needs it, for example deepseek-flash-latest[1m].
+#   LOOP_EFFORT          Optional reasoning effort for each session: low, medium
+#                        or high (unset uses the CLI's default). Passed as
+#                        --effort on claude/agy and -c model_reasoning_effort=
+#                        on codex.
 #   LOOP_OVERLAY         Project overlay appended to the prompt (default:
 #                        project.md beside PROMPT_FILE; "none" disables it).
 #   LOOP_PRINT_PROMPT=1  Print the combined prompt and exit.
@@ -60,6 +64,15 @@ AGENT_NAME="${1:-Ralph}"
 PROMPT_FILE="${2:-CODER.md}"
 SESSION_TIMEOUT="${LOOP_SESSION_TIMEOUT:-2h}"
 ENGINE="${LOOP_ENGINE:-claude}"
+EFFORT="${LOOP_EFFORT:-}"
+
+case "$EFFORT" in
+    "" | low | medium | high) ;;
+    *)
+        echo "ERROR: LOOP_EFFORT must be low, medium or high (got: $EFFORT)"
+        exit 1
+        ;;
+esac
 
 # A scheduled wakeup keeps claude -p alive after its final result.
 CLAUDE_DISALLOWED_TOOLS=(ScheduleWakeup CronCreate)
@@ -644,11 +657,17 @@ while true; do
         if [ -n "$MODEL" ]; then
             AGENT_CMD+=(-m "$MODEL")
         fi
+        if [ -n "$EFFORT" ]; then
+            AGENT_CMD+=(-c "model_reasoning_effort=$EFFORT")
+        fi
         AGENT_CMD+=("$PROMPT")
     elif [ "$ENGINE" = "agy" ]; then
         AGENT_CMD=(agy -p "$PROMPT" --dangerously-skip-permissions)
         if [ -n "$MODEL" ]; then
             AGENT_CMD+=(--model "$MODEL")
+        fi
+        if [ -n "$EFFORT" ]; then
+            AGENT_CMD+=(--effort "$EFFORT")
         fi
         if [ -n "${LOOP_STREAM_LOG:-}" ]; then
             AGENT_CMD+=(--output-format stream-json)
@@ -658,6 +677,9 @@ while true; do
             AGENT_CMD=(fw --model "$MODEL" -- -p "$PROMPT")
         else
             AGENT_CMD=(claude -p "$PROMPT" --model "$MODEL")
+        fi
+        if [ -n "$EFFORT" ]; then
+            AGENT_CMD+=(--effort "$EFFORT")
         fi
         AGENT_CMD+=(--dangerously-skip-permissions)
         AGENT_CMD+=(--disallowedTools "${CLAUDE_DISALLOWED_TOOLS[@]}")

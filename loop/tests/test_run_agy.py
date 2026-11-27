@@ -57,3 +57,38 @@ def test_the_watchdog_stops_an_agy_session_that_runs_too_long(tmp_path):
     assert "agy session timed out after 2s" in result.stdout
     assert time.monotonic() - start < 8
     assert not alive(claude_pid(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "engine, expected_args",
+    [
+        ("claude", ["--effort", "medium"]),
+        ("codex", ["-c", "model_reasoning_effort=medium"]),
+        ("agy", ["--effort", "medium"]),
+    ],
+)
+def test_loop_effort_passes_engine_flag(tmp_path, engine, expected_args):
+    env = setup_loop(tmp_path, "exit 0\n")
+    env["LOOP_ENGINE"] = engine
+    env["LOOP_EFFORT"] = "medium"
+    write_exe(
+        tmp_path / "bin" / engine,
+        'printf \'%s\\n\' "$@" >"$WORK/agent.args"\n',
+    )
+
+    result = run_loop(tmp_path, env)
+
+    assert f"{engine} exited with 0" in result.stdout, result.stdout + result.stderr
+    args = lines_of(tmp_path / "agent.args")
+    idx = args.index(expected_args[0])
+    assert args[idx : idx + len(expected_args)] == expected_args
+
+
+def test_invalid_loop_effort_stops_at_start(tmp_path):
+    env = setup_loop(tmp_path, "exit 0\n")
+    env["LOOP_EFFORT"] = "turbo"
+
+    result = run_loop(tmp_path, env)
+
+    assert result.returncode == 1
+    assert "LOOP_EFFORT must be low, medium or high (got: turbo)" in result.stdout
