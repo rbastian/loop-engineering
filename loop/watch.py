@@ -191,9 +191,6 @@ UNPRICED = {
 # provider of their entries, and its name in the cost note. A session of one
 # of these whose every model has a price goes into COSTS like a Claude one.
 ESTIMATED = {"fw": ("fireworks", "Fireworks"), "agy": ("google", "Google")}
-# The effort level an agy model ID can end in, such as gemini-4-hydrogen-medium.
-# Google charges the same at every level, so the price is the base ID's.
-AGY_EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh)$")
 
 # Per-million-token prices by model ID, for the engines whose own figure is
 # wrong or missing. It sits beside watch.py, so update.sh installs both.
@@ -203,6 +200,9 @@ PRICES_PATH = Path(__file__).with_name("prices.json")
 PRICES: dict | None = None
 # One trailing bracketed suffix on a model ID, such as [1m] for a long context.
 MODEL_SUFFIX = re.compile(r"\[[^\[\]]*\]$")
+# One trailing effort level on a model ID, such as agy's gemini-4-hydrogen-medium.
+# Google charges the same at every level, so the price is the base ID's.
+EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh)$")
 
 
 def load_prices() -> dict:
@@ -232,13 +232,14 @@ def estimate(
     Fireworks' Anthropic endpoint count it, so each token is billed once at
     its own rate. A cache write bills at cache_write, or at the input rate
     when the entry has none. None when the model, or its base ID without a
-    bracketed suffix, has no entry for the provider, or the entry is
-    malformed.
+    bracketed suffix or an effort level, has no entry for the provider, or the
+    entry is malformed.
     """
     prices = load_prices()
     entry = prices.get(model)
-    if entry is None:
-        entry = prices.get(MODEL_SUFFIX.sub("", model))
+    for suffix in (MODEL_SUFFIX, EFFORT_SUFFIX):
+        if entry is None:
+            entry = prices.get(suffix.sub("", model))
     if not isinstance(entry, dict) or entry.get("provider") != provider:
         return None
     try:
@@ -1097,8 +1098,7 @@ def estimate_agy(usage: dict) -> None:
         "outputTokens": (usage.get("output_tokens") or 0)
         + (usage.get("thinking_tokens") or 0),
     }
-    model = AGY_EFFORT_SUFFIX.sub("", SESSION.model)
-    estimate_session(ESTIMATED["agy"][0], {model: tokens})
+    estimate_session(ESTIMATED["agy"][0], {SESSION.model: tokens})
 
 
 def note_tool(command: str) -> None:

@@ -1979,17 +1979,17 @@ def test_the_agy_footer_and_watcher_total_show_the_estimate(tmp_path):
     assert "Antigravity" not in totals, "a priced agy session was counted apart"
 
 
-def test_every_agy_effort_suffix_finds_the_gemini_4_hydrogen_entry(tmp_path):
-    for effort in ("", "-low", "-medium", "-high", "-xhigh"):
-        watch.COSTS.clear()
-        feed_log(
-            agy_log(
-                tmp_path / f"20261129-16000{len(effort)}.jsonl",
-                model=f"gemini-4-hydrogen{effort}",
-                tokens=HYDROGEN_TOKENS,
-            )
+@pytest.mark.parametrize("effort", ["", "-low", "-medium", "-high", "-xhigh"])
+def test_every_agy_effort_suffix_finds_the_gemini_4_hydrogen_entry(tmp_path, effort):
+    feed_log(
+        agy_log(
+            tmp_path / "20261129-160000.jsonl",
+            model=f"gemini-4-hydrogen{effort}",
+            tokens=HYDROGEN_TOKENS,
         )
-        assert watch.SESSION.cost == pytest.approx(2.43), effort
+    )
+
+    assert watch.SESSION.cost == pytest.approx(2.43)
 
 
 def test_an_agy_session_on_an_unpriced_model_keeps_the_antigravity_wording(
