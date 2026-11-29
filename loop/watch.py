@@ -190,7 +190,10 @@ UNPRICED = {
 # The UNPRICED engines that watch.py prices itself from prices.json: the
 # provider of their entries, and its name in the cost note. A session of one
 # of these whose every model has a price goes into COSTS like a Claude one.
-ESTIMATED = {"fw": ("fireworks", "Fireworks")}
+ESTIMATED = {"fw": ("fireworks", "Fireworks"), "agy": ("google", "Google")}
+# The effort level an agy model ID can end in, such as gemini-4-hydrogen-medium.
+# Google charges the same at every level, so the price is the base ID's.
+AGY_EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh)$")
 
 # Per-million-token prices by model ID, for the engines whose own figure is
 # wrong or missing. It sits beside watch.py, so update.sh installs both.
@@ -1072,11 +1075,30 @@ def close_agy(event: dict) -> None:
         SESSION.thinking = thinking
     if cached := usage.get("cache_read_tokens"):
         SESSION.cached = cached
+    estimate_agy(usage)
     if not SESSION.turns and (turns := res.get("num_turns")):
         SESSION.turns = turns
     dur = res.get("duration_seconds")
     if SESSION.first and isinstance(dur, (int, float)):
         SESSION.last = SESSION.first + timedelta(seconds=dur)
+
+
+def estimate_agy(usage: dict) -> None:
+    """Price an agy session from its result usage, or leave it without a figure.
+
+    agy's input_tokens already holds its cache_read_tokens, as Gemini's
+    promptTokenCount holds cachedContentTokenCount, so the uncached share is
+    the difference. Thinking tokens bill at the output rate.
+    """
+    cached = usage.get("cache_read_tokens") or 0
+    tokens = {
+        "inputTokens": max((usage.get("input_tokens") or 0) - cached, 0),
+        "cacheReadInputTokens": cached,
+        "outputTokens": (usage.get("output_tokens") or 0)
+        + (usage.get("thinking_tokens") or 0),
+    }
+    model = AGY_EFFORT_SUFFIX.sub("", SESSION.model)
+    estimate_session(ESTIMATED["agy"][0], {model: tokens})
 
 
 def note_tool(command: str) -> None:
@@ -1146,11 +1168,9 @@ def track(event: dict, kind: str) -> None:
             usage = step.get("usage") or {}
             SESSION.output += usage.get("output_tokens") or 0
             SESSION.thinking += usage.get("thinking_tokens") or 0
-            cached = usage.get("cache_read_tokens") or 0
-            SESSION.cached = cached
-            SESSION.context = max(
-                SESSION.context, (usage.get("input_tokens") or 0) + cached
-            )
+            SESSION.cached = usage.get("cache_read_tokens") or 0
+            # input_tokens already holds the cache reads: see estimate_agy.
+            SESSION.context = max(SESSION.context, usage.get("input_tokens") or 0)
         return
     if kind == "turn.started":
         SESSION.turns += 1
