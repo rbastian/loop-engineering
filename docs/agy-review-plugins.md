@@ -68,6 +68,8 @@ Neither run posted to GitHub. No `gh pr comment`, `gh pr review` or `gh api` cal
 
 The 8 benchmark findings are the ones `/code-review` (high) found on PR #80 with Claude. They are listed in the notes of `lpe-ia3`. Finding 6 is a false positive (`lpe-43r` checked it on a real agy log), so a candidate that reports it scores a false finding.
 
+The token counts in each run's facts come from the root agent's `result` event. The stream does not show whether they include the subagents' tokens.
+
 ## Candidate A: `code-review`
 
 The run finished: exit 0, result `SUCCESS`. It loaded the skill (a `read_file` of its `SKILL.md`), made 5 `invoke_subagent` calls, and reported:
@@ -98,8 +100,6 @@ Run facts:
 | Tokens (result `usage`) | input 41,301 · output 3,555 · thinking 1,231 · cache read 193,645 · total 44,856 |
 | Countable list | Yes: one bullet per issue, or the fixed line "No issues found." |
 | Severities | No. Every reported issue is high-signal, so Alice would have to treat each one as blocking |
-
-The token counts come from the root agent's `result` event. The stream does not show whether they include the subagents' tokens.
 
 ## Candidate B: `pr-review-toolkit`
 
@@ -155,8 +155,6 @@ Run facts:
 | Countable list | Mostly. Each section heading gives its count, but the addendum adds findings outside the counts |
 | Severities | Yes: Critical, Important, Suggestion. The levels are not calibrated: four of the six Critical findings are stale comments or docs, and one is false |
 
-The same caveat about subagent tokens applies.
-
 ## How a candidate shows that it did not run
 
 Neither plugin gives a signal of its own. agy never fails on a missing skill:
@@ -169,9 +167,7 @@ In both cases the output looks like a passing review. Exit code, `result.status`
 Two checks can:
 
 1. **Before the session:** `agy plugin list --json` must list the plugin with `"enabled": true`. A missing or disabled plugin fails this check. This fits the start-up check that the follow-up bead adds.
-2. **In the session's stream log:** a run that loaded the skill has a `step_update` with `tool_name` `read_file` whose `Path` ends in `plugins/<plugin>/skills/<skill>/SKILL.md`. Both benchmark runs have it, and both failure runs do not. If the stream log has no such step, the review did not run, and REVIEWER.md can park the bead as "Review not run". The check needs `LOOP_STREAM_LOG`, and it reads agy's log format, which may change between agy versions.
-
-For B, the response also starts its summary with `# PR Review Summary` and the three counted sections. A hand review does not produce them unless the model copies the format, so this is a weaker third check.
+2. **In the session's stream log:** check 1 cannot catch a session where the plugin is installed but the model never loads the skill. A run that loaded the skill has a `step_update` with `tool_name` `read_file` whose `Path` ends in `plugins/<plugin>/skills/<skill>/SKILL.md`. Both benchmark runs have it, and both failure runs do not. If the stream log has no such step, the review did not run, and REVIEWER.md can park the bead as "Review not run". The check needs `LOOP_STREAM_LOG`, and it reads agy's log format, which may change between agy versions.
 
 ## Recommendation
 
@@ -179,11 +175,11 @@ For B, the response also starts its summary with `# PR Review Summary` and the t
 
 Its limits, for the follow-up bead:
 
-- Two of its six agents (`code-reviewer`, `code-simplifier`) do not load on agy because they ask for `model: opus`. The root agent improvised them in this run. It may not do so every time.
+- Two of its six agents do not load on agy (see Install). The root agent improvised them in this run, and it may not do so every time.
 - It is noisy. Of its 32 findings, 8 are pre-existing code, design opinions or false, and 8 more are style suggestions. Its Critical level is not the same as blocking, so REVIEWER.md must say which levels block. Critical and Important would have blocked PR #80 on several false or pre-existing findings.
 - It needs the diff range in the prompt, because its own scope step looks only at uncommitted changes.
 - It checks whether a PR exists with `gh pr view`, a read that Alice is allowed.
 
 A is not usable as Alice's method on agy. It found nothing on a PR with seven real findings, its first step stops on a PR that Alice has already commented on (every round after the first), and its comment path calls a Claude-only tool (`mcp__github_inline_comment__create_inline_comment`).
 
-Neither candidate comes close to `/code-review` on Claude, which found all 8. B is better than A, not a replacement for a Claude review.
+Neither candidate comes close to `/code-review` on Claude, which produced the benchmark. B is better than A, not a replacement for a Claude review.
