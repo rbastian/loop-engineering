@@ -191,7 +191,7 @@ In `local` mode, the reviewer waits for the primary checkout to be on `main` wit
 
 An installed project's `.loop/project.md` holds its agent names, paths, ship mode, reviewer engine, stack and **gate**—the required validation command. The default gate checks Ruff formatting, Ruff lint and pytest. The runner appends this configuration to each role prompt at the start of every session.
 
-Set each role's engine and model in `.loop/project.md` for Herdr launches. When starting a loop manually, use `LOOP_ENGINE` and `LOOP_MODEL`. The [`loop.toml` schema and validator](loop/README.md#configuration) are available for checking configuration. The runner and setup scripts still use `.loop/project.md`.
+Set each role's engine and model in `.loop/project.md` for Herdr launches. When starting a loop manually, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`). The [`loop.toml` schema and validator](loop/README.md#configuration) are available for checking configuration. The runner and setup scripts still use `.loop/project.md`.
 
 ## Operating the loop
 
