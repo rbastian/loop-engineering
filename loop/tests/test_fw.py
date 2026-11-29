@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_harness_drift import LIB_SH
 from test_review_method import section
 from test_run_watchdog import write_exe
 
@@ -119,35 +120,21 @@ def test_root_readme_keeps_the_update_link_anchor():
     assert "### Update an installed harness" in loop_readme
 
 
-def test_fw_project_md_example_passes_the_setup_engine_check(tmp_path):
+@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
+def test_fw_project_md_example_passes_the_setup_engine_check(tmp_path, role):
     readme = (ROOT / "loop" / "README.md").read_text()
-    text = section(readme, "Running an agent on Fireworks (fw)")
-    example = next(
-        block
-        for block in text.split("```bash\n")[1:]
-        if block.startswith("CODER_ENGINE=fw")
-    ).split("```")[0]
     project = tmp_path / "project.md"
-    project.write_text(example)
-    lib = ROOT / "skills" / "dev-env-setup" / "scripts" / "lib.sh"
+    project.write_text(section(readme, "Running an agent on Fireworks (fw)"))
     script = (
         'source "$1"; check_engine "" "$2" '
         '"$(key_value "$3" "$2_ENGINE")" "$(key_value "$3" "$2_MODEL")"'
     )
 
-    for role in ("CODER", "REVIEWER"):
-        result = subprocess.run(
-            [
-                "bash",
-                "-c",
-                script,
-                "check",
-                str(lib),
-                role,
-                str(project),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
+    result = subprocess.run(
+        ["bash", "-c", script, "check", str(LIB_SH), role, str(project)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
