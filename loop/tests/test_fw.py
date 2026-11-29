@@ -117,3 +117,37 @@ def test_root_readme_keeps_the_update_link_anchor():
 
     assert "(loop/README.md#update-an-installed-harness)" in readme
     assert "### Update an installed harness" in loop_readme
+
+
+def test_fw_project_md_example_passes_the_setup_engine_check(tmp_path):
+    readme = (ROOT / "loop" / "README.md").read_text()
+    text = section(readme, "Running an agent on Fireworks (fw)")
+    example = next(
+        block
+        for block in text.split("```bash\n")[1:]
+        if block.startswith("CODER_ENGINE=fw")
+    ).split("```")[0]
+    project = tmp_path / "project.md"
+    project.write_text(example)
+    lib = ROOT / "skills" / "dev-env-setup" / "scripts" / "lib.sh"
+    script = (
+        'source "$1"; check_engine "" "$2" '
+        '"$(key_value "$3" "$2_ENGINE")" "$(key_value "$3" "$2_MODEL")"'
+    )
+
+    for role in ("CODER", "REVIEWER"):
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                script,
+                "check",
+                str(lib),
+                role,
+                str(project),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
