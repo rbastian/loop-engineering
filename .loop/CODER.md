@@ -101,11 +101,13 @@ bd list --assignee="$CODER" --status=in_progress
 
 ### Phase 2 — Clean
 
-8. Run the project's format commands, then the gate, and fix anything they flag (both are in the Project section). If a failure may not come from your change, follow "Gate fails on `$BASE`" below. Then run `/simplify` to review the code. Wait in this session until every agent that `/simplify` starts returns. Do not schedule a later turn with `ScheduleWakeup`, `CronCreate` or `/loop`.
+8. Run the project's format commands, then the gate, and fix anything they flag (both are in the Project section). If a failure may not come from your change, follow "Gate fails on `$BASE`" below. Then clean and review your diff using the method for your engine (`run.sh` exports it as `$LOOP_ENGINE`):
+   - `claude` or `fw` → run `/simplify` to review the code. Wait in this session until every agent that `/simplify` starts returns. Do not schedule a later turn with `ScheduleWakeup`, `CronCreate` or `/loop`.
+   - `codex` or `agy` → review `git diff "$BASE"...HEAD` and your changed files for reuse, clarity, dead code and scope discipline, fixing anything that belongs in the bead without touching unrelated lines. Do not schedule a later turn with `schedule`, `ScheduleWakeup`, `CronCreate` or `/loop`.
 
-   **Findings `/simplify` declines to apply** (out of scope, changes a public contract, needs a design decision) go into the bead's notes — `bd note <id> "Declined /simplify findings: ..."` — NOT into new beads. Review findings are never filed as beads; the reviewer reads them in the review and the human triages them from the notes.
+   **Findings that the review pass declines to apply** (out of scope, changes a public contract, needs a design decision) go into the bead's notes — `bd note <id> "Declined /simplify findings: ..."` — NOT into new beads. Review findings are never filed as beads; the reviewer reads them in the review and the human triages them from the notes.
 
-9. **Immediately after `/simplify` returns**, move to Phase 3 — do it NOW, before anything else. `/simplify` returning "no fixes needed", "All clean", "Here's what was fixed", or ANY other output means your code passed review. It does NOT mean you are done. You have not handed off yet.
+9. **Immediately after `/simplify` (or the Phase 2 review pass on `codex`/`agy`) returns**, move to Phase 3 — do it NOW, before anything else. Returning "no fixes needed", "All clean", "Here's what was fixed", or ANY other output means your code passed self-review. It does NOT mean you are done. You have not handed off yet.
 
 ### Phase 3 — Hand off to the reviewer (MANDATORY)
 
@@ -258,7 +260,7 @@ A bead is **not complete** until ALL of the following are true:
 - [ ] All existing tests pass — no skips added to make them pass
 - [ ] Broken tests are fixed to reflect the new behavior
 - [ ] New test coverage is added for any new code (when applicable)
-- [ ] Code has been reviewed and simplified using `/simplify` skill
+- [ ] Code has been reviewed and simplified (`/simplify` on `claude`/`fw`, or the Phase 2 diff review pass on `codex`/`agy`)
 - [ ] The project gate passes on the code you hand over
 - [ ] In `pr` mode, the branch is pushed and its PR is open
 - [ ] **Branch is handed to the reviewer** with the handoff note and `--assignee="$REVIEWER"`
