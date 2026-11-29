@@ -555,6 +555,7 @@ def test_the_list_names_every_harness_file_and_itself():
             "REVIEWER.md",
             "harness-files",
             "config.py",
+            "swap.py",
         ]
     )
 

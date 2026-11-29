@@ -198,6 +198,7 @@ Set each role's engine and model in `.loop/project.md` for Herdr launches. When 
 The [operating guide](loop/README.md) covers:
 
 - [Starting loops and watchers](loop/README.md#running), including engine, model, log and timeout settings.
+- [Swapping models and auto-swap](loop/README.md#swapping-models-and-auto-swap) to update `.loop/loop.toml` between sessions (manually or based on provider quota usage) without depending on a terminal manager.
 - [Agent queues](loop/README.md#agent-queues). Herdr shows each role's in-progress, ready and blocked beads above its loop.
 - [Telegram notifications](loop/README.md#telegram-messages) and [decision replies](loop/README.md#telegram-replies). With a bot configured, the runner sends progress and items that need human attention. Start the reply reader separately to add decisions to parked or escalated beads and send them back to an agent.
 - [Session cost notes](loop/README.md#cost-notes). With stream logging enabled, the runner appends available cost and token information to the bead after a completed session. Claude's dollar figure estimates equivalent API usage.

@@ -29,8 +29,14 @@ DEFAULT_FILE = Path(__file__).resolve().parent / "loop.toml"
 
 REQUIRED = object()
 
-# The keys of [coder] and [reviewer]. Only their allowed engines differ.
-ROLE = {"name": REQUIRED, "engine": "claude", "model": "", "worktree": REQUIRED}
+# The keys of [coder] and [reviewer].
+ROLE = {
+    "name": REQUIRED,
+    "engine": "claude",
+    "model": "",
+    "effort": "",
+    "worktree": REQUIRED,
+}
 
 # table -> key -> default (REQUIRED for a required key).
 SCHEMA = {
@@ -44,6 +50,8 @@ ALLOWED = {
     "ship.mode": ("pr", "local"),
     "coder.engine": ("claude", "codex", "fw", "agy"),
     "reviewer.engine": ("claude", "codex", "fw", "agy"),
+    "coder.effort": ("", "low", "medium", "high"),
+    "reviewer.effort": ("", "low", "medium", "high"),
 }
 
 PATHS = ("project.primary", "coder.worktree", "reviewer.worktree")
@@ -58,10 +66,12 @@ SHELL_NAMES = {
     "CODER": "coder.name",
     "CODER_ENGINE": "coder.engine",
     "CODER_MODEL": "coder.model",
+    "CODER_EFFORT": "coder.effort",
     "CODER_WORKTREE": "coder.worktree",
     "REVIEWER": "reviewer.name",
     "REVIEWER_ENGINE": "reviewer.engine",
     "REVIEWER_MODEL": "reviewer.model",
+    "REVIEWER_EFFORT": "reviewer.effort",
     "REVIEWER_WORKTREE": "reviewer.worktree",
 }
 
@@ -75,7 +85,8 @@ class ConfigError(Exception):
 
 
 def _one_of(values: tuple[str, ...]) -> str:
-    return ", ".join(values[:-1]) + " or " + values[-1]
+    shown = tuple("empty" if v == "" else v for v in values)
+    return ", ".join(shown[:-1]) + " or " + shown[-1]
 
 
 def _check_value(path: str, value: object) -> str | None:

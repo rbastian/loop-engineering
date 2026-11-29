@@ -26,10 +26,12 @@ NAMES = [
     "CODER",
     "CODER_ENGINE",
     "CODER_MODEL",
+    "CODER_EFFORT",
     "CODER_WORKTREE",
     "REVIEWER",
     "REVIEWER_ENGINE",
     "REVIEWER_MODEL",
+    "REVIEWER_EFFORT",
     "REVIEWER_WORKTREE",
 ]
 
@@ -194,6 +196,24 @@ def test_coder_engine_outside_allowed_values(tmp_path):
     assert errors_for(tmp_path, text) == [
         "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)"
     ]
+
+
+def test_effort_outside_allowed_values(tmp_path):
+    text = VALID.replace(
+        'model = "claude-opus-5-5"', 'model = "claude-opus-5-5"\neffort = "ultra"'
+    )
+    assert errors_for(tmp_path, text) == [
+        "loop.toml: coder.effort: must be empty, low, medium or high (got: ultra)"
+    ]
+
+
+@pytest.mark.parametrize("effort", ["", "low", "medium", "high"])
+def test_valid_effort_values(tmp_path, effort):
+    text = VALID.replace(
+        'model = "claude-opus-5-5"', f'model = "claude-opus-5-5"\neffort = "{effort}"'
+    )
+    loaded = config.load(write(tmp_path, text))
+    assert loaded["coder"]["effort"] == effort
 
 
 def test_reviewer_engine_outside_allowed_values(tmp_path):
@@ -393,8 +413,10 @@ def test_get_prints_a_value(tmp_path):
     [
         ("coder.engine", "claude"),
         ("coder.model", ""),
+        ("coder.effort", ""),
         ("reviewer.engine", "claude"),
         ("reviewer.model", ""),
+        ("reviewer.effort", ""),
         ("ship.github_account", ""),
     ],
 )
@@ -489,12 +511,14 @@ def test_load_returns_defaults(tmp_path):
             "name": "Ralph",
             "engine": "claude",
             "model": "",
+            "effort": "",
             "worktree": "/work/project-ralph",
         },
         "reviewer": {
             "name": "Alice",
             "engine": "claude",
             "model": "",
+            "effort": "",
             "worktree": "/work/project-alice",
         },
     }

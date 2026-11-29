@@ -63,6 +63,10 @@ exit_traps
 AGENT_NAME="${1:-Ralph}"
 PROMPT_FILE="${2:-CODER.md}"
 SESSION_TIMEOUT="${LOOP_SESSION_TIMEOUT:-2h}"
+HAS_ENV_ENGINE_OVERRIDE=""
+if [ -n "${LOOP_ENGINE:-}" ] || [ -n "${LOOP_MODEL:-}" ] || [ -n "${LOOP_EFFORT:-}" ]; then
+    HAS_ENV_ENGINE_OVERRIDE=1
+fi
 ENGINE="${LOOP_ENGINE:-claude}"
 EFFORT="${LOOP_EFFORT:-}"
 
@@ -485,6 +489,84 @@ version_text() {
 ROLE=$(agent_role)
 LABEL=$(harness_label "$ENGINE" "$MODEL")
 
+LOOP_CONFIG_FILE="${LOOP_CONFIG_FILE:-$HARNESS_DIR/loop.toml}"
+LAST_TOML_SNAPSHOT=""
+
+# Read this agent's engine, model and effort from loop.toml through config.py.
+# Sets TOML_ROLE, TOML_ENGINE, TOML_MODEL and TOML_EFFORT; returns 1 when the
+# file is missing, invalid, or does not name AGENT_NAME.
+read_toml_role() {
+    [ -f "$LOOP_CONFIG_FILE" ] && [ -f "$HARNESS_DIR/config.py" ] || return 1
+    local exported
+    if command -v uv >/dev/null 2>&1; then
+        exported=$(uv run --quiet --no-project "$HARNESS_DIR/config.py" --file "$LOOP_CONFIG_FILE" export 2>/dev/null) || return 1
+    elif command -v python3 >/dev/null 2>&1; then
+        exported=$(python3 "$HARNESS_DIR/config.py" --file "$LOOP_CONFIG_FILE" export 2>/dev/null) || return 1
+    else
+        return 1
+    fi
+    local CODER="" CODER_ENGINE="" CODER_MODEL="" CODER_EFFORT=""
+    local REVIEWER="" REVIEWER_ENGINE="" REVIEWER_MODEL="" REVIEWER_EFFORT=""
+    eval "$exported"
+    if [ "$AGENT_NAME" = "$CODER" ] || [ "$ROLE" = "coder" ]; then
+        TOML_ROLE=coder
+        TOML_ENGINE="$CODER_ENGINE"
+        TOML_MODEL="$CODER_MODEL"
+        TOML_EFFORT="$CODER_EFFORT"
+        return 0
+    elif [ "$AGENT_NAME" = "$REVIEWER" ] || [ "$ROLE" = "reviewer" ]; then
+        TOML_ROLE=reviewer
+        TOML_ENGINE="$REVIEWER_ENGINE"
+        TOML_MODEL="$REVIEWER_MODEL"
+        TOML_EFFORT="$REVIEWER_EFFORT"
+        return 0
+    fi
+    return 1
+}
+
+# Reload engine, model and effort from loop.toml. At startup, an explicit
+# LOOP_ENGINE/LOOP_MODEL/LOOP_EFFORT override in the environment wins until
+# loop.toml changes. Before each session, any change in loop.toml takes effect
+# without restarting the loop or interrupting an active bead.
+apply_role_config() {
+    local phase="$1" TOML_ROLE="" TOML_ENGINE="" TOML_MODEL="" TOML_EFFORT=""
+    [ -f "$LOOP_CONFIG_FILE" ] && [ -f "$HARNESS_DIR/config.py" ] || return 0
+    if ! read_toml_role; then
+        if [ "$phase" = "session" ]; then
+            echo "WARNING: $LOOP_CONFIG_FILE is not valid; keeping $LABEL for this session"
+        fi
+        return 0
+    fi
+    local snapshot="$TOML_ENGINE|$TOML_MODEL|$TOML_EFFORT"
+    if [ "$ROLE" = "unknown role" ] && [ -n "$TOML_ROLE" ]; then
+        ROLE="$TOML_ROLE"
+    fi
+    if [ "$phase" = "startup" ]; then
+        LAST_TOML_SNAPSHOT="$snapshot"
+        [ -z "$HAS_ENV_ENGINE_OVERRIDE" ] || return 0
+    elif [ "$snapshot" = "$LAST_TOML_SNAPSHOT" ]; then
+        return 0
+    fi
+    if ! command -v "$TOML_ENGINE" >/dev/null 2>&1; then
+        echo "WARNING: $LOOP_CONFIG_FILE requests $TOML_ENGINE, which is not on PATH; keeping $LABEL"
+        return 0
+    fi
+    ENGINE="$TOML_ENGINE"
+    if [ "$ENGINE" = "claude" ]; then
+        MODEL="${TOML_MODEL:-claude-opus-5-5}"
+    else
+        MODEL="$TOML_MODEL"
+    fi
+    EFFORT="$TOML_EFFORT"
+    export LOOP_ENGINE="$ENGINE"
+    LABEL=$(harness_label "$ENGINE" "$MODEL")
+    LAST_TOML_SNAPSHOT="$snapshot"
+    if [ "$phase" = "session" ]; then
+        echo "[swap] $AGENT_NAME ($ROLE) switched to $LABEL (effort:${EFFORT:-default}) from $LOOP_CONFIG_FILE"
+    fi
+}
+apply_role_config startup
+
 # Telegram. The TELEGRAM_ variables leave the environment here, so that no
 # session sees them, and only notify() passes them on. PRIMARY is the parent
 # of the harness folder, where .envrc lives.
@@ -642,6 +724,7 @@ while true; do
                | jq -r '.[].id // empty' 2>/dev/null | tr '\n' ' ') || HELD=""
 
     notify snapshot "$SNAPSHOT"
+    apply_role_config session
 
     echo ""
     echo "=== $(date '+%Y-%m-%d %H:%M:%S') === $AGENT_NAME ($ROLE) on $LABEL: session starts ==="

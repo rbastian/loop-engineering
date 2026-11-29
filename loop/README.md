@@ -136,6 +136,7 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 | `notify.py` | The Telegram send command. `run.sh` calls it to send short messages to the human about the loop. |
 | `reply.py` | The reply reader. It turns the human's Telegram replies to decision messages into bead notes and assignments. |
 | `config.py` | The one reader of `.loop/loop.toml`, the local configuration. It checks the file and prints its values. See [Configuration](#configuration). |
+| `swap.py` | Select any engine, model and reasoning effort in `.loop/loop.toml`, or auto-swap based on provider quotas. See [Swapping models and auto-swap](#swapping-models-and-auto-swap). |
 | `harness-files` | The one list of the files that `bootstrap.sh` and `update.sh` copy into `.loop/`, one name per line. A new harness file needs one line in this list and no other change. |
 | `../skills/dev-env-setup/scripts/queue.sh` | The queue script. It shows one agent's in-progress, ready and blocked beads. |
 | `tests/` | Tests for `watch.py`, `run.sh`, the setup scripts and the prompts. |
@@ -177,12 +178,14 @@ github_account = "rbastian"         # required in pr mode, empty or absent in lo
 name = "Ralph"                      # required: the bd assignee that the coder's loop polls for
 engine = "claude"                   # claude, codex, fw or agy, default claude
 model = "claude-opus-5-5"           # default "", the engine's default model
+effort = ""                         # "", low, medium or high, default ""
 worktree = "/path/to/project-ralph" # required
 
 [reviewer]
 name = "Alice"                      # required
 engine = "claude"                   # claude, codex, fw or agy, default claude
 model = "claude-sonnet-5-5"         # default ""
+effort = ""                         # "", low, medium or high, default ""
 worktree = "/path/to/project-alice" # required
 ```
 
@@ -203,7 +206,7 @@ The subcommands:
 
 - `config.py check` exits 0 and prints nothing if the file is valid. Otherwise it prints the errors and exits 1.
 - `config.py get <table.key>` prints one value, with its default applied. An unknown key exits 1.
-- `config.py export` prints one shell assignment per line, for `eval` in bash 3.2. The names are `PRIMARY`, `BEAD_PREFIX`, `HUMAN`, `SHIP_MODE`, `GITHUB_ACCOUNT`, `CODER`, `CODER_ENGINE`, `CODER_MODEL`, `CODER_WORKTREE`, `REVIEWER`, `REVIEWER_ENGINE`, `REVIEWER_MODEL` and `REVIEWER_WORKTREE`. Each value is in single quotes.
+- `config.py export` prints one shell assignment per line, for `eval` in bash 3.2. The names are `PRIMARY`, `BEAD_PREFIX`, `HUMAN`, `SHIP_MODE`, `GITHUB_ACCOUNT`, `CODER`, `CODER_ENGINE`, `CODER_MODEL`, `CODER_EFFORT`, `CODER_WORKTREE`, `REVIEWER`, `REVIEWER_ENGINE`, `REVIEWER_MODEL`, `REVIEWER_EFFORT` and `REVIEWER_WORKTREE`. Each value is in single quotes.
 - `config.py roles` prints a `## Roles and paths` heading and one bash code block with the same names and unquoted values. `run.sh` will add this block to each prompt.
 
 Each subcommand checks the file first and exits 1 if the file is not valid. By default, `config.py` reads `loop.toml` in its own directory. `--file <path>` reads another file. A Python script can call `load(path)`, which returns the values with defaults applied or raises `ConfigError`. The `errors` attribute of `ConfigError` holds the list of error lines.
@@ -252,6 +255,31 @@ LOOP_LOG_DIR=/tmp/<name>-alice-sessions uv run .loop/watch.py --agent Alice --pr
 `--prefix` is the bead prefix from `BEAD_PREFIX` in `.loop/project.md`. With it, the watcher matches only that project's bead IDs. Without it, the watcher matches any prefix, can name the wrong bead, and prints a warning. If `BEAD_PREFIX` is set, `run.sh` passes it to `watch.py --summary`.
 
 `LOOP_ENGINE` selects the engine for a manual launch. Use `claude` (the default), `codex`, `fw` or `agy` for either role. `claude` and `fw` run Claude Code and support the coder's `/simplify` and reviewer's `/code-review` skills. For `fw`, put the launcher on `PATH` and set `LOOP_MODEL` to an explicit Fireworks model. `codex` runs `codex exec` (and `codex exec review` as reviewer) and uses the CLI's model selection when `LOOP_MODEL` is empty. `agy` runs the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy -p`, passing `--output-format stream-json` for stream logging and `--effort` when `LOOP_EFFORT` is set) and uses its default model when `LOOP_MODEL` is empty. `LOOP_EFFORT` optionally sets reasoning effort (`low`, `medium` or `high`), passed as `--effort` on `claude`/`agy` and `-c model_reasoning_effort=` on `codex`. Before the first headless Codex session, open `codex` once in the primary checkout, trust the project and approve its hooks.
+
+### Swapping models and auto-swap
+
+When `.loop/loop.toml` is present beside `run.sh`, `run.sh` reloads the role's `engine`, `model` and `effort` before each session. `.loop/swap.py` validates and atomically writes those values to `.loop/loop.toml` through `config.py`, so swaps work with any terminal manager (Herdr, Sheprd, Rex or a plain shell), never interrupt a running bead, and persist across restarts.
+
+Engine shortcuts (`codex`, `agy`, `claude`, `sonnet`, `opus`, with optional `-high`/`-med`/`-low`) apply role-ideal effort defaults automatically (`high` for the coder, `medium` for the reviewer) without hardcoding versioned third-party model names for `codex` or `agy`. Explicit `<engine>:<model>[@<effort>]` specs pin any specific model.
+
+```bash
+# Show configured roles in .loop/loop.toml and live provider quotas
+uv run .loop/swap.py status
+
+# Interactive effort-matched pairing picker
+uv run .loop/swap.py menu
+
+# Update both roles or just one role (takes effect at the next session)
+uv run .loop/swap.py set codex agy
+uv run .loop/swap.py set --coder sonnet --reviewer agy-med
+uv run .loop/swap.py set --coder fw:deepseek-flash-latest[1m]
+
+# Automatically update .loop/loop.toml when a provider nears its quota limit
+uv run .loop/swap.py auto --dry-run --once
+uv run .loop/swap.py auto --threshold 85 --weekly-threshold 95 --interval 60
+```
+
+In `auto` mode, `swap.py` reads Claude (`~/.cache/herdr-usage/claude.json` and session JSONLs), Codex (`~/.codex/sessions`), and Antigravity (`agy -p /usage`; see [Antigravity CLI Reference](https://antigravity.google/docs/cli/reference)). When a role's configured provider hits `--threshold` (default `85%` 5-hour), `--weekly-threshold` (default `95%` weekly), or reports a rate limit, `auto` updates that role in `.loop/loop.toml` while keeping the coder and reviewer on different providers whenever at least two healthy providers are available.
 
 ### Agent queues
 
