@@ -138,6 +138,7 @@ def test_skill_asks_the_engine_of_each_agent():
     assert "The reviewer's engine" in text
     assert "If `fw` is on `PATH`, offer `fw`." in text
     assert "deepseek-flash-latest[1m]" in text
+    assert "For a reviewer on `fw`, suggest `glm-fast-latest[1m]`." in text
     for var in (
         "LOOP_CODER_ENGINE",
         "LOOP_CODER_MODEL",

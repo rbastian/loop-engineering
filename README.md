@@ -8,6 +8,8 @@ loop-engineering runs a coder and a reviewer through a queue of small, specified
 
 Both roles can run on [Claude Code](https://claude.com/claude-code) directly or through `fw` (Claude Code on a Fireworks model), on [Codex](https://github.com/openai/codex), or on the Antigravity CLI (`agy`).
 
+An agent can also run on a Fireworks model through `fw`. See [Running an agent on Fireworks (fw)](loop/README.md#running-an-agent-on-fireworks-fw).
+
 ## Start here
 
 If the loop already runs in a repository and you are new to it, open Claude Code or Codex in that repository. Ask the agent what to do. The agent explains the loop in a few sentences and offers the jobs that the human does: refine and assign the next bead, check on the coder and the reviewer, and merge a reviewed pull request. It then does each step with you.

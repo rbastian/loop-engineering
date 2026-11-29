@@ -427,6 +427,50 @@ The dollar figure is Claude Code's API-equivalent estimate, not a bill. Codex on
 
 A missing cost note never stops the loop. The note needs `uv` to run `watch.py`. Agents route on the state dimensions, not on notes, so a cost note never changes what a session does.
 
+## Running an agent on Fireworks (fw)
+
+`fw` starts one Claude Code process against the Fireworks endpoint. It uses a temporary configuration file for that process. It does not change `~/.claude/settings.json`.
+
+This repository ships `fw` as `tools/fw`. To install it, copy `tools/fw` to `~/.local/bin/fw`:
+
+```bash
+mkdir -p ~/.local/bin
+cp tools/fw ~/.local/bin/fw
+```
+
+Make sure that `~/.local/bin` is on `PATH`. Both `fw` and `claude` must be on `PATH`. Set `FIREWORKS_API_KEY` in the shell that starts the loop.
+
+The launcher also has a Nexus credential fallback. Nexus v0.10.1 does not support `nexus key export --stored-only`. Set `FIREWORKS_API_KEY` instead.
+
+Set `CODER_ENGINE` or `REVIEWER_ENGINE` to `fw` in `.loop/project.md`. Do not quote the model in `.loop/project.md`. The scripts read the file with `sed`, not with a shell, so quotes become part of the model.
+
+```bash
+CODER_ENGINE=fw
+CODER_MODEL=accounts/fireworks/models/kimi-k3p1-pro[1m]
+REVIEWER_ENGINE=fw
+REVIEWER_MODEL=glm-fast-latest[1m]
+```
+
+Quote a model only on a command line or in an environment assignment, for example `LOOP_REVIEWER_MODEL='glm-fast-latest[1m]'`, because the shell reads `[1m]` as a glob pattern.
+
+At startup, `run.sh` runs `fw --model <model> --check`. A failed check stops the loop before the first session.
+
+The `[1m]` suffix belongs to Claude Code, not to the Fireworks model name. It tells Claude Code that the model has a 1M-token context window. Use it only for a model with at least 1M tokens of context on Fireworks. Kimi K3.1 Pro provides 1,048,576 tokens of context.
+
+Kimi K3.1 Pro has no short alias. Use its full model ID, `accounts/fireworks/models/kimi-k3p1-pro`.
+
+When stream logging is on, the session cost note estimates dollars from `loop/prices.json`. A model without an entry gets `cost unknown (fw)`. To add a price, copy an existing entry in `loop/prices.json`. Use the model ID without `[1m]` as its key. Set `provider` to `fireworks`. Give `input`, `cached_input` and `output` as prices per million tokens. Record the price date in `checked`. The entries for Kimi K3.1 Pro and GLM 5.3 exist from PR #47.
+
+The watcher labels an fw session `cc@fw/<model>`. The fw session logs report 0 tokens on each message. The totals arrive only in the final result event. The watcher header shows `0.0k out` during an fw session.
+
+An fw session cannot use claude.ai connectors. Claude Code prints an `unrecognized_model` warning for a Fireworks model.
+
+The recommended reviewer model is `glm-fast-latest[1m]` (GLM 5.3). In the reviewer trial (`lpe-6v6.5`), it made no protocol errors and missed no blocking finding. Each review cost about $0.45. Its reviews catch fewer non-blocking details than a Claude review.
+
+In the coder trial (`lpe-6v6.7`), `deepseek-flash-latest[1m]` worked. It cost about a quarter of the Opus cost. One session needed 311 small turns.
+
+This repository now runs its coder on Kimi K3.1 Pro, `accounts/fireworks/models/kimi-k3p1-pro[1m]`. That choice is in trial. No measured result is available.
+
 ## Operations
 
 ### Stop and restart
