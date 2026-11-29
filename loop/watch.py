@@ -1087,14 +1087,13 @@ def close_agy(event: dict) -> None:
 def estimate_agy(usage: dict) -> None:
     """Price an agy session from its result usage, or leave it without a figure.
 
-    agy's input_tokens already holds its cache_read_tokens, as Gemini's
-    promptTokenCount holds cachedContentTokenCount, so the uncached share is
-    the difference. Thinking tokens bill at the output rate.
+    agy reports uncached input in input_tokens and cache reads separately in
+    cache_read_tokens, so each bills once at its own rate. Thinking tokens
+    bill at the output rate.
     """
-    cached = usage.get("cache_read_tokens") or 0
     tokens = {
-        "inputTokens": max((usage.get("input_tokens") or 0) - cached, 0),
-        "cacheReadInputTokens": cached,
+        "inputTokens": usage.get("input_tokens") or 0,
+        "cacheReadInputTokens": usage.get("cache_read_tokens") or 0,
         "outputTokens": (usage.get("output_tokens") or 0)
         + (usage.get("thinking_tokens") or 0),
     }
@@ -1168,9 +1167,11 @@ def track(event: dict, kind: str) -> None:
             usage = step.get("usage") or {}
             SESSION.output += usage.get("output_tokens") or 0
             SESSION.thinking += usage.get("thinking_tokens") or 0
-            SESSION.cached = usage.get("cache_read_tokens") or 0
-            # input_tokens already holds the cache reads: see estimate_agy.
-            SESSION.context = max(SESSION.context, usage.get("input_tokens") or 0)
+            cached = usage.get("cache_read_tokens") or 0
+            SESSION.cached = cached
+            SESSION.context = max(
+                SESSION.context, (usage.get("input_tokens") or 0) + cached
+            )
         return
     if kind == "turn.started":
         SESSION.turns += 1

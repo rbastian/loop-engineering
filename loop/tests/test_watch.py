@@ -1906,30 +1906,31 @@ def test_agy_session_tracks_bead_tools_usage_and_cost_note(tmp_path, capsys):
     assert summary["turns"] == 1
     assert summary["output"] == 500
     assert summary["thinking"] == 200
-    assert summary["context"] == 10_000
+    assert summary["context"] == 14_000
     assert summary["cached"] == 4_000
     assert summary["elapsed"] == "2m05s"
     assert summary["closed"] is True
     assert summary["note"] == (
         f"Session cost: Ralph, agy/{AGY_MODEL}, no cost reported (Antigravity),"
         " model not in prices.json,"
-        " 2m05s wall, 1 turns, 0.5k out, 0.2k think, 10k ctx (4k cached)"
+        " 2m05s wall, 1 turns, 0.5k out, 0.2k think, 14k ctx (4k cached)"
     )
 
 
 # --- the agy cost estimate (lpe-43r) ------------------------------------------
 # Antigravity reports tokens and no dollar figure, so watch.py prices an agy
 # session itself from the result event's usage and the google entries in
-# loop/prices.json. agy's input_tokens includes the cache reads, as Gemini's
-# promptTokenCount includes cachedContentTokenCount, so the estimate bills
-# input_tokens - cache_read_tokens at the input rate and the cache reads at
-# cached_input. Thinking tokens bill at the output rate.
+# loop/prices.json. agy reports uncached input in input_tokens and the cache
+# reads apart in cache_read_tokens (a real agy log: input_tokens=2459,
+# cache_read_tokens=19616, total_tokens=2629), so the estimate bills
+# input_tokens at the input rate and the cache reads at cached_input.
+# Thinking tokens bill at the output rate.
 
 HYDROGEN = "gemini-4-hydrogen-medium"
-# 1M input of which 400k cached, 100k output, 100k thinking, at the real
+# 600k uncached input, 400k cached, 100k output, 100k thinking, at the real
 # gemini-4-hydrogen prices: 600k x $1.50 + 400k x $0.075 + 200k x $7.50 = $2.43.
 HYDROGEN_TOKENS = {
-    "input_tokens": 1_000_000,
+    "input_tokens": 600_000,
     "output_tokens": 100_000,
     "thinking_tokens": 100_000,
     "cache_read_tokens": 400_000,
@@ -2008,14 +2009,14 @@ def test_an_agy_session_on_an_unpriced_model_keeps_the_antigravity_wording(
 
 
 def test_agy_bills_and_counts_cached_tokens_once(tmp_path, capsys):
-    """agy's input_tokens already holds its cache_read_tokens: the cached share
-    bills at cached_input alone, and the context figure is input_tokens."""
+    """agy's input_tokens holds no cache reads: input_tokens bills at input,
+    cache_read_tokens at cached_input, and the context figure is their sum."""
     tokens = {"input_tokens": 1_000_000, "cache_read_tokens": 1_000_000}
     log = agy_log(tmp_path / "20261129-160000.jsonl", model=HYDROGEN, tokens=tokens)
 
     summary = summary_of(log, capsys=capsys)
 
-    # All 1M input tokens were cache reads: 1M x $0.075, nothing at $1.50.
-    assert summary["cost"] == pytest.approx(0.075)
-    assert summary["context"] == 1_000_000
+    # 1M uncached x $1.50 + 1M cached x $0.075, each token billed once.
+    assert summary["cost"] == pytest.approx(1.575)
+    assert summary["context"] == 2_000_000
     assert summary["cached"] == 1_000_000
