@@ -109,3 +109,11 @@ def test_root_readme_links_to_the_fw_documentation():
     readme = (ROOT / "README.md").read_text()
 
     assert "loop/README.md#running-an-agent-on-fireworks-fw" in readme
+
+
+def test_root_readme_keeps_the_update_link_anchor():
+    readme = (ROOT / "README.md").read_text()
+    loop_readme = (ROOT / "loop" / "README.md").read_text()
+
+    assert "(loop/README.md#update-an-installed-harness)" in readme
+    assert "### Update an installed harness" in loop_readme
