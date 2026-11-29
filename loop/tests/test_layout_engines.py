@@ -114,8 +114,28 @@ def test_engine_override_drops_the_model_of_the_other_engine(tmp_path):
     assert commands["reviewer"]["LOOP_MODEL"] == "claude-sonnet-5-5"
 
 
-def test_codex_is_not_allowed_for_the_coder(tmp_path):
-    result, commands = run_layout(tmp_path, ["CODER_ENGINE=codex"])
+@pytest.mark.parametrize("coder_engine", ["claude", "codex", "agy"])
+@pytest.mark.parametrize("reviewer_engine", ["claude", "codex", "agy"])
+def test_codex_and_agy_work_for_both_roles(tmp_path, coder_engine, reviewer_engine):
+    result, commands = run_layout(
+        tmp_path,
+        [f"CODER_ENGINE={coder_engine}", f"REVIEWER_ENGINE={reviewer_engine}"],
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert commands["coder"]["LOOP_ENGINE"] == coder_engine
+    assert commands["reviewer"]["LOOP_ENGINE"] == reviewer_engine
+
+
+@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
+def test_agy_missing_from_path_exits_1(tmp_path, role):
+    result, commands = run_layout(tmp_path, [f"{role}_ENGINE=agy"], agy=False)
+    assert result.returncode == 1
+    assert "agy" in result.stdout
+    assert commands == {}
+
+
+def test_unknown_engine_is_not_allowed_for_the_coder(tmp_path):
+    result, commands = run_layout(tmp_path, ["CODER_ENGINE=gemini"])
     assert result.returncode == 1
     assert "CODER_ENGINE" in result.stdout
     assert commands == {}

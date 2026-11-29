@@ -39,7 +39,7 @@ import subprocess
 import sys
 import time
 from collections import Counter, deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 
@@ -174,6 +174,11 @@ UNPRICED = {
         "footer": "no cost (ChatGPT plan)",
         "note": "no cost reported (ChatGPT plan)",
         "total": "Codex sessions (no cost)",
+    },
+    "agy": {
+        "footer": "no cost (Antigravity)",
+        "note": "no cost reported (Antigravity)",
+        "total": "Antigravity sessions (no cost)",
     },
     "fw": {
         "footer": "cost unknown (fw)",
@@ -347,6 +352,7 @@ class Session:
     HARNESS: ClassVar[dict[str, str]] = {
         "claude": "cc",
         "codex": "codex",
+        "agy": "agy",
         "fw": "cc@fw",
     }
 
@@ -363,14 +369,17 @@ class Session:
     def model_label(self) -> str:
         """The model for the header.
 
-        Codex names no model in its own JSON, so run.sh passes what it gave on
-        the command line — and an empty one there is a fact rather than a gap:
-        no -m was passed, so Codex used the plan's default. A Claude log with
-        no model yet is still a watcher that has not read the init event.
+        Codex and Antigravity name no model in their own JSON, so run.sh passes
+        what it gave on the command line — and an empty one there is a fact
+        rather than a gap: no model flag was passed, so the CLI used its
+        default. A Claude log with no model yet is still a watcher that has not
+        read the init event.
         """
         if self.model:
             return self.model
-        return "codex default" if self.engine == "codex" else "?"
+        if self.engine in ("codex", "agy"):
+            return f"{self.engine} default"
+        return "?"
 
     @property
     def cost(self) -> float | None:
@@ -400,12 +409,12 @@ class Session:
     def timeless(self) -> bool:
         """True when neither the event nor the watcher can date a line.
 
-        Codex events carry no clock of their own. Live, the watcher's own is
-        the right answer — the line really did arrive now. A replay reads the
-        log long afterwards, so its clock is the replay's and not the
-        session's, and a plausible wrong time is worse than a blank.
+        Codex and Antigravity events carry no clock of their own. Live, the
+        watcher's own is the right answer — the line really did arrive now. A
+        replay reads the log long afterwards, so its clock is the replay's and
+        not the session's, and a plausible wrong time is worse than a blank.
         """
-        return self.engine == "codex" and REPLAYING
+        return self.engine in ("codex", "agy") and REPLAYING
 
     def clock(self) -> datetime | None:
         """Our own clock, for the events that carry none of their own."""
@@ -750,9 +759,65 @@ FILE_VERBS = {
     "MultiEdit": "edit",
     "Write": "write",
     "NotebookEdit": "write",
+    "read_file": "read",
+    "view_file": "read",
+    "edit_file": "edit",
+    "replace_file_content": "edit",
+    "multi_replace_file_content": "edit",
+    "sed_file": "edit",
+    "write_file": "write",
+    "write_to_file": "write",
+    "notebook_edit": "write",
 }
 # The file tools that change a file, so move the phase.
-CHANGE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+CHANGE_TOOLS = {
+    "Edit",
+    "MultiEdit",
+    "Write",
+    "NotebookEdit",
+    "edit_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "sed_file",
+    "write_file",
+    "write_to_file",
+    "notebook_edit",
+}
+AGY_EXIT_RE = re.compile(r"Command exited with code (\d+)\.")
+
+
+def _classify_file(name: str, path: str) -> tuple[str, str, str]:
+    root = SESSION.cwd.rstrip("/") + "/"
+    rel = path.removeprefix(root) if SESSION.cwd else path
+    verb = FILE_VERBS.get(name, name.lower())
+    if rel.startswith("tests/"):
+        kind = "tests"
+    elif rel.startswith(("src/", "scripts/")):
+        kind = "code"
+    else:
+        kind = "file"
+    # Only a change moves the phase. A read, like a shell read, does not.
+    phase = "1" if name in CHANGE_TOOLS and kind != "file" else "-"
+    return phase, f"{verb} {kind}", rel
+
+
+def classify_agy_tool(name: str, params: dict) -> tuple[str, str, str]:
+    """(phase, label, detail) for one Antigravity tool step."""
+    if name == "run_command":
+        command = " ".join((params.get("CommandLine") or "").split())
+        if not command:
+            return "-", "shell", ""
+        return classify_command(command)
+    for key in ("Path", "TargetFile", "AbsolutePath"):
+        if path := params.get(key):
+            return _classify_file(name, str(path))
+    detail = str(
+        params.get("Query")
+        or params.get("DirectoryPath")
+        or params.get("Pattern")
+        or ""
+    )
+    return "-", name.lower(), detail[:96]
 
 
 def classify(block: dict) -> tuple[str, str, str]:
@@ -761,18 +826,7 @@ def classify(block: dict) -> tuple[str, str, str]:
     args = block.get("input") or {}
 
     if path := args.get("file_path"):
-        root = SESSION.cwd.rstrip("/") + "/"
-        rel = path.removeprefix(root) if SESSION.cwd else path
-        verb = FILE_VERBS.get(name, name.lower())
-        if rel.startswith("tests/"):
-            kind = "tests"
-        elif rel.startswith(("src/", "scripts/")):
-            kind = "code"
-        else:
-            kind = "file"
-        # Only a change moves the phase. A read, like a shell read, does not.
-        phase = "1" if name in CHANGE_TOOLS and kind != "file" else "-"
-        return phase, f"{verb} {kind}", rel
+        return _classify_file(name, path)
 
     if skill := args.get("skill"):
         return (
@@ -1008,6 +1062,23 @@ def close_codex(event: dict) -> None:
     SESSION.cached = usage.get("cached_input_tokens") or 0
 
 
+def close_agy(event: dict) -> None:
+    """Fold an Antigravity `result` event: final usage and elapsed time."""
+    res = event.get("result") or {}
+    usage = res.get("usage") or {}
+    if output := usage.get("output_tokens"):
+        SESSION.output = output
+    if thinking := usage.get("thinking_tokens"):
+        SESSION.thinking = thinking
+    if cached := usage.get("cache_read_tokens"):
+        SESSION.cached = cached
+    if not SESSION.turns and (turns := res.get("num_turns")):
+        SESSION.turns = turns
+    dur = res.get("duration_seconds")
+    if SESSION.first and isinstance(dur, (int, float)):
+        SESSION.last = SESSION.first + timedelta(seconds=dur)
+
+
 def note_tool(command: str) -> None:
     """Count one tool call and, if it is the first to name a bead, take it.
 
@@ -1037,11 +1108,13 @@ def track(event: dict, kind: str) -> None:
         if moment:
             SESSION.first = SESSION.first or moment
             SESSION.last = moment
-    # Nothing above ever moves `last` on a Codex log, so without this the
-    # footer's elapsed time would stick at `?` for the whole run.
-    if SESSION.engine == "codex" and (moment := SESSION.clock()):
+    # Nothing above ever moves `last` on a Codex or Antigravity log, so without
+    # this the footer's elapsed time would stick at `?` for the whole run.
+    if SESSION.engine in ("codex", "agy") and (moment := SESSION.clock()):
         SESSION.last = moment
-    # When the session ended, for both engines. Neither closing event carries
+    if event.get("event") == "result":
+        close_agy(event)
+    # When the session ended, for all engines. Neither closing event carries
     # a clock of its own, so it takes the last event that did — written on
     # every one of them, so a session that resumed after a mid-log result
     # reports the later finish rather than the one that result saw. The
@@ -1052,6 +1125,32 @@ def track(event: dict, kind: str) -> None:
         SESSION.result_at = SESSION.last or SESSION.clock()
     if kind in SESSION_KINDS:
         start_line(event)
+        return
+    if kind == "init" and event.get("event") == "init":
+        SESSION.cwd = (event.get("init") or {}).get("cwd") or ""
+        return
+    if kind == "step_update":
+        step = event.get("step_update") or {}
+        step_type = step.get("step_type")
+        state = step.get("state")
+        if step_type == "tool" and state == "ACTIVE":
+            info = step.get("tool_info") or {}
+            params = info.get("parameters") or {}
+            tool_name = step.get("tool_name") or info.get("name") or ""
+            command = (
+                params.get("CommandLine") or "" if tool_name == "run_command" else ""
+            )
+            note_tool(command)
+        elif step_type == "agent_response" and state == "DONE":
+            SESSION.turns += 1
+            usage = step.get("usage") or {}
+            SESSION.output += usage.get("output_tokens") or 0
+            SESSION.thinking += usage.get("thinking_tokens") or 0
+            cached = usage.get("cache_read_tokens") or 0
+            SESSION.cached = cached
+            SESSION.context = max(
+                SESSION.context, (usage.get("input_tokens") or 0) + cached
+            )
         return
     if kind == "turn.started":
         SESSION.turns += 1
@@ -1069,7 +1168,7 @@ def track(event: dict, kind: str) -> None:
         SESSION.cwd = event.get("cwd", "")
     if kind == "system" and event.get("subtype") == "thinking_tokens":
         SESSION.thinking += event.get("estimated_tokens_delta") or 0
-    if kind == "result":
+    if kind == "result" and event.get("type") == "result":
         close(event)
     if kind != "assistant":
         return
@@ -1154,9 +1253,28 @@ def codex_item(stamp: str | None, kind: str, item: dict) -> None:
         say(stamp, item.get("text") or "")
 
 
+def agy_step(stamp: str | None, step: dict) -> None:
+    """Print one Antigravity step_update event: a tool call or its failure."""
+    if step.get("step_type") != "tool":
+        return
+    info = step.get("tool_info") or {}
+    params = info.get("parameters") or {}
+    tool_name = step.get("tool_name") or info.get("name") or "?"
+    state = step.get("state")
+    if state == "ACTIVE":
+        tool_line(stamp, *classify_agy_tool(tool_name, params))
+    elif state == "DONE" and tool_name == "run_command":
+        output = info.get("output") or ""
+        if match := AGY_EXIT_RE.search(output):
+            code = int(match.group(1))
+            if code != 0:
+                command = " ".join((params.get("CommandLine") or "").split())
+                emit(stamp, "-", "FAILED", f"exit {code}  {command[:80]}")
+
+
 def handle(event: dict) -> None:
     stamp = stamp_of(event)
-    kind = event.get("type")
+    kind = event.get("type") or event.get("event")
     track(event, kind)
 
     if kind in SESSION_KINDS:
@@ -1164,6 +1282,12 @@ def handle(event: dict) -> None:
         # A Codex log has no such event, so its session line is the marker.
         if SESSION.engine == "codex":
             emit(stamp, "-", SESSION_MARK, SESSION.label)
+        return
+    if kind == "init" and event.get("event") == "init":
+        emit(stamp, "-", SESSION_MARK, SESSION.label)
+        return
+    if kind == "step_update":
+        agy_step(stamp, event.get("step_update") or {})
         return
     if kind in ("item.started", "item.completed"):
         codex_item(stamp, kind, event.get("item") or {})
@@ -1200,7 +1324,7 @@ def handle(event: dict) -> None:
 
 def tally(event: dict) -> None:
     """`handle` with the printing left out, for the catch-up."""
-    track(event, event.get("type"))
+    track(event, event.get("type") or event.get("event"))
 
 
 def feed(line: str, act=handle) -> None:

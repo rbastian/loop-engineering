@@ -172,18 +172,14 @@ valid_model() {
     [[ "$1" =~ $re ]]
 }
 
-# Check the engine and the model of one agent, ROLE CODER or REVIEWER. The
-# coder runs on claude or fw, because its prompt uses /simplify, a Claude Code
-# skill, and fw runs Claude Code. The reviewer runs on claude, codex or fw. fw
-# has no default model. PREFIX goes before the variable names in the errors:
-# LOOP_ for bootstrap.sh, empty for layout.sh. Prints the error and fails.
+# Check the engine and the model of one agent, ROLE CODER or REVIEWER. Both
+# roles can run on claude, codex, fw or agy. fw has no default model. PREFIX
+# goes before the variable names in the errors: LOOP_ for bootstrap.sh, empty
+# for layout.sh. Prints the error and fails.
 # Usage: check_engine PREFIX ROLE ENGINE MODEL
 check_engine() {
     local engine_var="$1${2}_ENGINE" model_var="$1${2}_MODEL" engines
-    case "$2" in
-        CODER) engines="claude fw" ;;
-        *) engines="claude codex fw" ;;
-    esac
+    engines="claude codex fw agy"
     case " $engines " in
         *" $3 "*) ;;
         *) echo "ERROR: $engine_var must be one of: $engines (got: $3)"; return 1 ;;

@@ -142,6 +142,8 @@ def harness_label(engine: str, model: str) -> str:
         ("claude", "claude-opus-5-5", "cc/claude-opus-5-5"),
         ("codex", "gpt-5.5", "codex/gpt-5.5"),
         ("codex", "", "codex/codex default"),
+        ("agy", "gemini-4-neon-high", "agy/gemini-4-neon-high"),
+        ("agy", "", "agy/agy default"),
         ("fw", FW_MODEL, f"cc@fw/{FW_MODEL}"),
     ],
 )

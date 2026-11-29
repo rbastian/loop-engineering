@@ -6,7 +6,7 @@ loop-engineering runs a coder and a reviewer through a queue of small, specified
 
 [Beads](https://github.com/gastownhall/beads) holds the task graph, specifications and handoff history. A shell loop starts fresh agent sessions, with the role prompts directing each session to work on one bead. By default, reviewed work reaches you as a pull request to approve and merge.
 
-Both roles can run on [Claude Code](https://claude.com/claude-code) directly or through `fw`, which runs Claude Code on a Fireworks model. The reviewer can also run on [Codex](https://github.com/openai/codex).
+Both roles can run on [Claude Code](https://claude.com/claude-code) directly or through `fw` (Claude Code on a Fireworks model), on [Codex](https://github.com/openai/codex), or on the Antigravity CLI (`agy`).
 
 ## Start here
 
@@ -32,8 +32,8 @@ The human owns the specification, initial assignment and escalations. In the def
 | Role | Runs on | Responsibility |
 | --- | --- | --- |
 | Human + interactive agent | An interactive Claude Code or Codex session | Break the specification into beads, resolve open questions and approve the task graph. |
-| Coder (Ralph by default) | Headless Claude Code (`claude` or `fw`) | Implement one bead test-first, run `/simplify` and the project checks, open or update its PR in `pr` mode, and hand it to the reviewer. |
-| Reviewer (Alice by default) | Headless Claude Code (`claude` or `fw`) or Codex | Check each acceptance criterion, review the code and rerun the checks. Pass, return or escalate the bead. |
+| Coder (Ralph by default) | Headless `claude`, `codex`, `fw` or `agy` | Implement one bead test-first, run the Phase 2 cleanup pass (`/simplify` on Claude Code) and the project checks, open or update its PR in `pr` mode, and hand it to the reviewer. |
+| Reviewer (Alice by default) | Headless `claude`, `codex`, `fw` or `agy` | Check each acceptance criterion, review the code and rerun the checks. Pass, return or escalate the bead. |
 | Human | You | Assign specified work, handle reviewed PRs and settle escalations. |
 
 ```mermaid
@@ -191,7 +191,7 @@ In `local` mode, the reviewer waits for the primary checkout to be on `main` wit
 
 An installed project's `.loop/project.md` holds its agent names, paths, ship mode, reviewer engine, stack and **gate**—the required validation command. The default gate checks Ruff formatting, Ruff lint and pytest. The runner appends this configuration to each role prompt at the start of every session.
 
-Set each role's engine and model in `.loop/project.md` for Herdr launches. When starting a loop manually, use `LOOP_ENGINE` and `LOOP_MODEL`. The [`loop.toml` schema and validator](loop/README.md#configuration) are available for checking configuration. The runner and setup scripts still use `.loop/project.md`.
+Set each role's engine and model in `.loop/project.md` for Herdr launches. When starting a loop manually, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`). The [`loop.toml` schema and validator](loop/README.md#configuration) are available for checking configuration. The runner and setup scripts still use `.loop/project.md`.
 
 ## Operating the loop
 
@@ -207,7 +207,7 @@ The [operating guide](loop/README.md) covers:
 
 ## Safety
 
-Headless sessions bypass permission prompts: Claude Code uses `--dangerously-skip-permissions`, and Codex uses `--dangerously-bypass-approvals-and-sandbox`. Each agent needs its own worktree and narrowly scoped credentials.
+Headless sessions bypass permission prompts: Claude Code and Antigravity (`agy`) use `--dangerously-skip-permissions`, and Codex uses `--dangerously-bypass-approvals-and-sandbox`. Each agent needs its own worktree and narrowly scoped credentials.
 
 In `pr` mode, the human controls every merge. In `local` mode, the reviewer and gate are the checks before code reaches `main`. Use that mode only where you accept automated merges.
 

@@ -190,17 +190,31 @@ def test_missing_table_reports_its_required_keys(tmp_path):
 
 
 def test_coder_engine_outside_allowed_values(tmp_path):
-    text = VALID.replace('engine = "claude"', 'engine = "codex"')
+    text = VALID.replace('engine = "claude"', 'engine = "gemini"')
     assert errors_for(tmp_path, text) == [
-        "loop.toml: coder.engine: must be claude or fw (got: codex)"
+        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)"
     ]
 
 
 def test_reviewer_engine_outside_allowed_values(tmp_path):
     text = VALID.replace('engine = "codex"', 'engine = "gemini"')
     assert errors_for(tmp_path, text) == [
-        "loop.toml: reviewer.engine: must be claude, codex or fw (got: gemini)"
+        "loop.toml: reviewer.engine: must be claude, codex, fw or agy (got: gemini)"
     ]
+
+
+@pytest.mark.parametrize("coder_engine", ["claude", "codex", "agy"])
+@pytest.mark.parametrize("reviewer_engine", ["claude", "codex", "agy"])
+def test_any_engine_combination_is_valid(tmp_path, coder_engine, reviewer_engine):
+    head, reviewer = VALID.split("[reviewer]")
+    text = (
+        head.replace('engine = "claude"', f'engine = "{coder_engine}"')
+        + "[reviewer]"
+        + reviewer.replace('engine = "codex"', f'engine = "{reviewer_engine}"')
+    )
+    loaded = config.load(write(tmp_path, text))
+    assert loaded["coder"]["engine"] == coder_engine
+    assert loaded["reviewer"]["engine"] == reviewer_engine
 
 
 def test_ship_mode_outside_allowed_values(tmp_path):
@@ -303,7 +317,7 @@ def test_missing_file(tmp_path):
 
 def test_one_run_reports_several_errors(tmp_path):
     text = (
-        VALID.replace('engine = "claude"', 'engine = "codex"')
+        VALID.replace('engine = "claude"', 'engine = "gemini"')
         .replace('"/work/project"', '"relative"')
         .replace('name = "Alice"', 'name = "Ralph"')
         .replace('human = "Rob Bastian"\n', "")
@@ -311,20 +325,20 @@ def test_one_run_reports_several_errors(tmp_path):
     assert errors_for(tmp_path, text) == [
         "loop.toml: project.primary: must be an absolute path (got: relative)",
         "loop.toml: project.human: missing required key",
-        "loop.toml: coder.engine: must be claude or fw (got: codex)",
+        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)",
         "loop.toml: reviewer.name: must differ from coder.name (got: Ralph)",
     ]
 
 
 def test_check_prints_all_the_errors(tmp_path):
-    text = VALID.replace('engine = "claude"', 'engine = "codex"').replace(
+    text = VALID.replace('engine = "claude"', 'engine = "gemini"').replace(
         'mode = "pr"', 'mode = "push"'
     )
     result = run(write(tmp_path, text), "check")
     assert result.returncode == 1
     assert result.stderr.splitlines() == [
         "loop.toml: ship.mode: must be pr or local (got: push)",
-        "loop.toml: coder.engine: must be claude or fw (got: codex)",
+        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)",
     ]
 
 

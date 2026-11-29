@@ -10,9 +10,9 @@
 #   LOOP_REVIEWER   — the reviewer agent's name (default: Alice)
 #   LOOP_HUMAN      — the bd assignee who approves merges (default: $USER)
 #   LOOP_SHIP_MODE  — pr (default) or local, for a repository with one user
-#   LOOP_CODER_ENGINE    — claude (default) or fw, the coder's CLI
+#   LOOP_CODER_ENGINE    — claude (default), codex, fw or agy, the coder's CLI
 #   LOOP_CODER_MODEL     — the coder's model; empty means the engine's default
-#   LOOP_REVIEWER_ENGINE — claude (default), codex or fw, the reviewer's CLI
+#   LOOP_REVIEWER_ENGINE — claude (default), codex, fw or agy, the reviewer's CLI
 #   LOOP_REVIEWER_MODEL  — the reviewer's model; empty means the engine's default
 #   fw has no default model, so an agent on fw needs its model variable.
 #   LOOP_GITHUB_ACCOUNT — the GitHub account that the agents use; required in

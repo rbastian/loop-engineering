@@ -10,7 +10,7 @@ from test_run_fw import DISALLOWED_TOOL_ARGS, lines_of, setup_fw
 from test_run_watchdog import run_loop, setup_loop, write_exe
 
 
-@pytest.mark.parametrize("engine", ["claude", "fw", "codex"])
+@pytest.mark.parametrize("engine", ["claude", "fw", "codex", "agy"])
 def test_engine_tool_restrictions(tmp_path, engine):
     if engine == "fw":
         env = setup_fw(tmp_path)
@@ -28,7 +28,7 @@ def test_engine_tool_restrictions(tmp_path, engine):
 
     assert f"{engine} exited with 0" in result.stdout, result.stdout + result.stderr
     args = lines_of(args_path)
-    if engine == "codex":
+    if engine in ("codex", "agy"):
         assert "--disallowedTools" not in args
         return
 

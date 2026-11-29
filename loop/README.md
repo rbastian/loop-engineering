@@ -145,7 +145,7 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 The agent prompts hold only the loop protocol. They contain no facts about a project. `run.sh` appends `project.md` to each prompt at the start of every session. The overlay gives these facts:
 
 - The agent names (`CODER`, `REVIEWER`) and the human's bd assignee name (`HUMAN`).
-- The engine and the model of each agent (`CODER_ENGINE`, `CODER_MODEL`, `REVIEWER_ENGINE`, `REVIEWER_MODEL`). The coder runs on `claude` or `fw`. The reviewer runs on `claude`, `codex` or `fw`.
+- The engine and the model of each agent (`CODER_ENGINE`, `CODER_MODEL`, `REVIEWER_ENGINE`, `REVIEWER_MODEL`). Either role can run on `claude`, `codex`, `fw` or `agy`.
 - The ship mode (`SHIP_MODE`) and, in `pr` mode, the GitHub account of the agents (`GITHUB_ACCOUNT`).
 - The paths, the tech stack, the gate, the external services and the extra review checks.
 
@@ -175,13 +175,13 @@ github_account = "rbastian"         # required in pr mode, empty or absent in lo
 
 [coder]
 name = "Ralph"                      # required: the bd assignee that the coder's loop polls for
-engine = "claude"                   # claude or fw, default claude
+engine = "claude"                   # claude, codex, fw or agy, default claude
 model = "claude-opus-5-5"           # default "", the engine's default model
 worktree = "/path/to/project-ralph" # required
 
 [reviewer]
 name = "Alice"                      # required
-engine = "claude"                   # claude, codex or fw, default claude
+engine = "claude"                   # claude, codex, fw or agy, default claude
 model = "claude-sonnet-5-5"         # default ""
 worktree = "/path/to/project-alice" # required
 ```
@@ -197,7 +197,7 @@ Every path must be absolute. `config.py` reports an error for each of these prob
 - The same name for the coder and the reviewer.
 - A TOML syntax error, with its line number.
 
-Each error names the key path, for example `loop.toml: coder.engine: must be claude or fw (got: codex)`. One run prints every error, not only the first.
+Each error names the key path, for example `loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)`. One run prints every error, not only the first.
 
 The subcommands:
 
@@ -251,7 +251,7 @@ LOOP_LOG_DIR=/tmp/<name>-alice-sessions uv run .loop/watch.py --agent Alice --pr
 
 `--prefix` is the bead prefix from `BEAD_PREFIX` in `.loop/project.md`. With it, the watcher matches only that project's bead IDs. Without it, the watcher matches any prefix, can name the wrong bead, and prints a warning. If `BEAD_PREFIX` is set, `run.sh` passes it to `watch.py --summary`.
 
-`LOOP_ENGINE` selects the engine for a manual launch. Use `claude` (the default) or `fw` for either role. Both run Claude Code and support the coder's `/simplify` and reviewer's `/code-review` skills. For `fw`, put the launcher on `PATH` and set `LOOP_MODEL` to an explicit Fireworks model. The reviewer can also use `codex`, which runs `codex exec review` and uses the CLI's model selection when `LOOP_MODEL` is empty. Before the first headless Codex session, open `codex` once in the primary checkout, trust the project and approve its hooks.
+`LOOP_ENGINE` selects the engine for a manual launch. Use `claude` (the default), `codex`, `fw` or `agy` for either role. `claude` and `fw` run Claude Code and support the coder's `/simplify` and reviewer's `/code-review` skills. For `fw`, put the launcher on `PATH` and set `LOOP_MODEL` to an explicit Fireworks model. `codex` runs `codex exec` (and `codex exec review` as reviewer) and uses the CLI's model selection when `LOOP_MODEL` is empty. `agy` runs the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy -p`, passing `--output-format stream-json` for stream logging and `--effort` when `LOOP_EFFORT` is set) and uses its default model when `LOOP_MODEL` is empty. `LOOP_EFFORT` optionally sets reasoning effort (`low`, `medium` or `high`), passed as `--effort` on `claude`/`agy` and `-c model_reasoning_effort=` on `codex`. Before the first headless Codex session, open `codex` once in the primary checkout, trust the project and approve its hooks.
 
 ### Agent queues
 

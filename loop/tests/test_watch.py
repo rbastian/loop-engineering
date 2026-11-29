@@ -1598,6 +1598,73 @@ def test_the_cost_note_is_not_a_status_marker():
 # agent CLI, the provider when it is not the CLI's own, and the model. It shows
 # in the header, on the ── session ── body line and in the cost note.
 
+AGY_MODEL = "gemini-4-neon-high"
+
+
+def agy_log(
+    path: Path,
+    *extra: str,
+    model: str = "",
+    bead_command: str = REVIEW,
+    cwd: str = "/work/proj-alice",
+    duration: float = 42.0,
+) -> Path:
+    lines = [
+        session_line(engine="agy", model=model, started=EARLY),
+        json.dumps({"event": "init", "init": {"cwd": cwd}}),
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 1,
+                    "state": "ACTIVE",
+                    "step_type": "tool",
+                    "tool_name": "run_command",
+                    "tool_info": {
+                        "name": "run_command",
+                        "parameters": {"CommandLine": bead_command},
+                    },
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 2,
+                    "state": "DONE",
+                    "step_type": "agent_response",
+                    "usage": {
+                        "input_tokens": 10_000,
+                        "output_tokens": 500,
+                        "thinking_tokens": 200,
+                        "cache_read_tokens": 4_000,
+                    },
+                },
+            }
+        ),
+        *extra,
+        json.dumps(
+            {
+                "event": "result",
+                "result": {
+                    "status": "SUCCESS",
+                    "duration_seconds": duration,
+                    "num_turns": 1,
+                    "usage": {
+                        "input_tokens": 10_000,
+                        "output_tokens": 500,
+                        "thinking_tokens": 200,
+                        "cache_read_tokens": 4_000,
+                    },
+                },
+            }
+        ),
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
 LABELLED_LOGS = {
     "claude": (
         lambda path: session_log(
@@ -1614,6 +1681,14 @@ LABELLED_LOGS = {
     "codex default": (
         lambda path: codex_log(path, codex_usage()),
         "codex/codex default",
+    ),
+    "agy": (
+        lambda path: agy_log(path, model=AGY_MODEL),
+        f"agy/{AGY_MODEL}",
+    ),
+    "agy default": (
+        lambda path: agy_log(path),
+        "agy/agy default",
     ),
     "fw": (lambda path: fw_log(path, result_line(cost=3.10)), f"cc@fw/{FW_MODEL}"),
 }
@@ -1780,3 +1855,65 @@ def test_the_working_directory_comes_from_the_init_event():
     watch.track(json.loads(init_line(cwd=WORKTREE)), "system")
     block = file_tool("Edit", f"{WORKTREE}/src/app.py")
     assert watch.classify(block) == ("1", "edit code", "src/app.py")
+
+
+# --- Antigravity (agy) stream-json events ------------------------------------
+
+
+def test_agy_session_tracks_bead_tools_usage_and_cost_note(tmp_path, capsys):
+    log = agy_log(
+        tmp_path / "20261127-003000.jsonl",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 3,
+                    "state": "ACTIVE",
+                    "step_type": "tool",
+                    "tool_name": "edit_file",
+                    "tool_info": {
+                        "name": "edit_file",
+                        "parameters": {"Path": "/work/proj-alice/src/app.py"},
+                    },
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 4,
+                    "state": "DONE",
+                    "step_type": "tool",
+                    "tool_name": "run_command",
+                    "tool_info": {
+                        "name": "run_command",
+                        "parameters": {"CommandLine": "uv run pytest -q"},
+                        "output": "Command exited with code 1.\n",
+                    },
+                },
+            }
+        ),
+        model=AGY_MODEL,
+        duration=125.0,
+    )
+
+    assert watch.main(["--file", str(log), "--replay", "--agent", "Alice"]) == 0
+    out = capsys.readouterr().out
+    assert "PHASE 1   edit code        src/app.py" in out
+    assert "FAILED           exit 1  uv run pytest -q" in out
+
+    summary = summary_of(log, capsys=capsys)
+    assert summary["bead"] == "agents-ype"
+    assert summary["engine"] == "agy"
+    assert summary["turns"] == 1
+    assert summary["output"] == 500
+    assert summary["thinking"] == 200
+    assert summary["context"] == 14_000
+    assert summary["cached"] == 4_000
+    assert summary["elapsed"] == "2m05s"
+    assert summary["closed"] is True
+    assert summary["note"] == (
+        f"Session cost: Ralph, agy/{AGY_MODEL}, no cost reported (Antigravity),"
+        " 2m05s wall, 1 turns, 0.5k out, 0.2k think, 14k ctx (4k cached)"
+    )
