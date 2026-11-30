@@ -344,10 +344,12 @@ class Session:
         self.cached = 0
         self.phase = ""
         self.announced = False
-        # The moment of the last closing event read, and the kind of the last
-        # event of any sort. `finished` is the pair read together.
+        # Whether any closing event was read, and the moment of the last one.
+        self.closed = False
         self.result_at = None
-        self.last_kind = ""
+        # The sum of num_turns over Claude's result events, each of which
+        # counts only its own turn.
+        self.result_turns = 0
 
     # The harness of each engine, for `label`: the agent CLI that wrote the
     # log, then @<provider> when the requests go to a provider that is not the
@@ -398,16 +400,15 @@ class Session:
     def finished(self) -> datetime | None:
         """When the session ended, or None while it is still running.
 
-        A closing event does not always close a log: a background task posts a
-        result carrying a running total and the agent then works on for another
-        hundred lines. So the session is over only while the last event read
-        is still that closing event — one rule, rather than a write in `close`
-        that every other event has to remember to undo.
+        The session is over from its first closing event, whatever follows:
+        Claude Code writes bookkeeping such as `command_lifecycle` after the
+        final result (lpe-cpr). It ended at the last closing event read, and
+        --summary's `closed` follows the same rule.
 
         Also None on a Codex replay, which knows the session ended but not
         when: it reads as a session still running.
         """
-        return self.result_at if self.last_kind in CLOSING_KINDS else None
+        return self.result_at
 
     @property
     def timeless(self) -> bool:
@@ -424,10 +425,18 @@ class Session:
         """Our own clock, for the events that carry none of their own."""
         return None if self.timeless else datetime.now().astimezone()
 
+    @property
+    def turn_count(self) -> int:
+        """The turns to report: the results' own count once one has arrived."""
+        return self.result_turns or self.turns
+
     def elapsed(self) -> str:
-        if not (self.first and self.last):
+        """From the start to the last closing event, or to the last event read
+        before one. Bookkeeping written after the result does not count."""
+        end = self.result_at or self.last
+        if not (self.first and end):
             return "?"
-        seconds = max(int((self.last - self.first).total_seconds()), 0)
+        seconds = max(int((end - self.first).total_seconds()), 0)
         return (
             f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
             if seconds >= 3600
@@ -451,7 +460,7 @@ class Session:
         if self.cached:
             ctx += f" ({self.cached / 1000:.0f}k cached)"
         return (
-            f"{self.elapsed()} \u00b7 {self.turns} turns \u00b7 {self.tools} tools"
+            f"{self.elapsed()} \u00b7 {self.turn_count} turns \u00b7 {self.tools} tools"
             f" \u00b7 {self.output / 1000:.1f}k out \u00b7 {self.thinking / 1000:.1f}k think"
             f" \u00b7 {ctx}"
             f" \u00b7 {cost} \u00b7 {watcher_cost()}"
@@ -969,16 +978,17 @@ def status_tick() -> None:
 def close(event: dict) -> None:
     """Fold a session's closing result event into SESSION and into COSTS.
 
-    This is the only event that reports what the session cost and the only
-    one that can say the session is over — only can, because the log may go
-    on past it; `Session.finished` is what decides. Three readings come off
-    it:
+    This is the only event that reports what the session cost, and the first
+    one closes the session, whatever follows it (`Session.finished`). Four
+    readings come off it:
 
     * total_cost_usd, stored against the log in COSTS, which explains why it
       is written there rather than added.
     * modelUsage outputTokens, which corrects the footer's `k out`. The
       assistant events report output that is hundreds against the result's
       tens of thousands, so the counter was wrong until this arrived.
+    * num_turns, added up into `result_turns`: each result counts only its
+      own turn, while total_cost_usd already covers the whole session.
     The finish time is not read here: `track` takes it from the last
     timestamped event for both engines' closing events.
     """
@@ -997,6 +1007,9 @@ def close(event: dict) -> None:
     output = sum(tokens.get("outputTokens") or 0 for tokens in usage.values())
     if output:
         SESSION.output = output
+    turns = event.get("num_turns")
+    if isinstance(turns, int):
+        SESSION.result_turns += turns
 
 
 def estimate_session(provider: str, usage: dict) -> None:
@@ -1120,7 +1133,6 @@ def track(event: dict, kind: str) -> None:
     reach the same header the printing path would have produced. Both
     vocabularies are folded here, for the same reason.
     """
-    SESSION.last_kind = kind or ""
     if raw := event.get("timestamp"):
         try:
             moment = datetime.fromisoformat(raw)
@@ -1143,6 +1155,7 @@ def track(event: dict, kind: str) -> None:
     # no finish rather than the replay's own: that read as a session that
     # ended before the start its session line gave.
     if kind in CLOSING_KINDS:
+        SESSION.closed = True
         SESSION.result_at = SESSION.last or SESSION.clock()
     if kind in SESSION_KINDS:
         start_line(event)
@@ -1511,12 +1524,12 @@ def summarize(path: Path) -> dict:
         "cost": SESSION.cost,
         "prices_of": SESSION.prices_of,
         "elapsed": SESSION.elapsed(),
-        "turns": SESSION.turns,
+        "turns": SESSION.turn_count,
         "output": SESSION.output,
         "thinking": SESSION.thinking,
         "context": SESSION.context,
         "cached": SESSION.cached,
-        "closed": SESSION.last_kind in CLOSING_KINDS,
+        "closed": SESSION.closed,
     }
     summary["note"] = cost_note(summary) if summary["closed"] else None
     return summary

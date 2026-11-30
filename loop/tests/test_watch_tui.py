@@ -158,7 +158,7 @@ def test_the_body_is_bounded(screen):
 def test_a_finished_sessions_age_moves_while_the_watcher_is_idle(
     screen, painted, monkeypatch
 ):
-    watch.SESSION.last_kind = "result"
+    watch.SESSION.closed = True
     watch.SESSION.result_at = datetime.now().astimezone() - timedelta(minutes=2)
     screen.draw()
     assert "2m ago" in rows(screen)[-1]

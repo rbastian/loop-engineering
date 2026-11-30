@@ -635,7 +635,7 @@ def test_the_title_is_looked_up_once_per_bead(monkeypatch):
 # October 2 review ended.
 
 
-def result_line(cost=5.38, output=58914, at=None):
+def result_line(cost=5.38, output=58914, at=None, turns=3):
     """A session's closing event, shaped like the real ones.
 
     The live logs carry no `timestamp` on this event, so `at` defaults to
@@ -644,7 +644,7 @@ def result_line(cost=5.38, output=58914, at=None):
     event = {
         "type": "result",
         "subtype": "success",
-        "num_turns": 3,
+        "num_turns": turns,
     }
     if cost is not None:
         event["total_cost_usd"] = cost
@@ -673,6 +673,33 @@ RESUMED = (
         "uv run pytest -q",
         at=(datetime.fromisoformat(STARTED) + timedelta(minutes=12)).isoformat(),
     ),
+)
+
+
+# Claude Code 2.1.322 writes this bookkeeping event after the final result,
+# shaped after /tmp/todo-open-0-ralph-sessions/20261112-141629.jsonl (lpe-cpr).
+# It carries a clock well past the result, so a finish or an elapsed time read
+# off it would be wrong.
+COMMAND_LIFECYCLE = json.dumps(
+    {
+        "type": "command_lifecycle",
+        "state": "completed",
+        "timestamp": (
+            datetime.fromisoformat(STARTED) + timedelta(minutes=20)
+        ).isoformat(),
+    }
+)
+
+# Two results, the shape of /tmp/combat-simulator-ralph-sessions/
+# 20261128-145437.jsonl: a /simplify wakeup started a second turn. The cost is
+# cumulative for the session; the turns are per result.
+TWO_RESULTS = (
+    result_line(cost=2.57, turns=42),
+    bash_line(
+        "uv run pytest -q",
+        at=(datetime.fromisoformat(STARTED) + timedelta(minutes=12)).isoformat(),
+    ),
+    result_line(cost=2.75, turns=6),
 )
 
 
@@ -831,13 +858,24 @@ def test_the_elapsed_time_stops_at_the_last_event(tmp_path):
     assert watch.SESSION.elapsed() == "7m00s"
 
 
-def test_a_session_that_works_on_past_a_result_is_not_finished(tmp_path):
-    """Nothing but the end of the log makes a result event the last word. A
-    marker that only ever went on showed a working session as over for the
-    rest of its life, which is the inverse of the bug this footer fixes."""
+def test_a_session_is_finished_from_its_first_result_whatever_follows(tmp_path):
+    """Any result closes the session, at the time of the last one read. A rule
+    that needed the result to be the last event missed every session whose CLI
+    wrote bookkeeping after it (lpe-cpr), and the TUI and --summary must agree."""
     feed_log(session_log(tmp_path / "20261002-113222.jsonl", *RESUMED))
 
-    assert watch.SESSION.phase_line() == "working"
+    assert watch.SESSION.phase_line().startswith(f"finished {ended()}")
+
+
+def test_a_command_lifecycle_event_after_the_result_keeps_it_finished(tmp_path):
+    feed_log(
+        session_log(
+            tmp_path / "20261002-114315.jsonl", result_line(), COMMAND_LIFECYCLE
+        )
+    )
+
+    assert watch.SESSION.phase_line().startswith(f"finished {ended()}")
+    assert watch.SESSION.elapsed() == "7m00s", "the time runs to the result"
 
 
 def test_the_finish_time_comes_from_the_last_event_not_the_first_result(tmp_path):
@@ -1092,9 +1130,9 @@ def test_turn_completed_marks_a_codex_session_finished(tmp_path):
     assert line.endswith("ago · waiting for the next session")
 
 
-def test_a_codex_session_that_works_on_past_a_turn_is_not_finished(tmp_path):
-    """The same rule the Claude result event follows: only the last event read
-    can close a log."""
+def test_a_codex_session_that_works_on_past_a_turn_is_finished(tmp_path):
+    """The same rule the Claude result event follows: any closing event closes
+    the log, whatever follows it."""
     feed_log(
         codex_log(
             tmp_path / "20261005-143012.jsonl",
@@ -1103,7 +1141,7 @@ def test_a_codex_session_that_works_on_past_a_turn_is_not_finished(tmp_path):
         )
     )
 
-    assert watch.SESSION.phase_line() == "working"
+    assert watch.SESSION.phase_line().startswith("finished ")
 
 
 def test_the_totals_count_codex_sessions_apart_from_the_dollar_total(tmp_path):
@@ -1244,12 +1282,43 @@ def test_a_session_that_never_closed_gets_no_note(tmp_path, capsys):
     assert summary["note"] is None
 
 
-def test_a_session_that_works_on_past_a_result_gets_no_note(tmp_path, capsys):
-    """The mid-session result of a background task is not the end: a session
-    that stopped after it never reported its full cost."""
-    log = session_log(tmp_path / "20261002-114315.jsonl", *RESUMED)
+def test_a_result_followed_by_a_command_lifecycle_event_gets_a_note(tmp_path, capsys):
+    """Claude Code 2.1.322 writes a command_lifecycle event after the final
+    result, and the coder's cost note went missing (lpe-cpr)."""
+    log = session_log(
+        tmp_path / "20261002-114315.jsonl", result_line(), COMMAND_LIFECYCLE
+    )
 
-    assert summary_of(log, capsys=capsys)["note"] is None
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["closed"] is True
+    assert summary["note"] == (
+        f"Session cost: Ralph, cc/{MODEL}, $5.38 est., 7m00s wall, 3 turns,"
+        " 58.9k out, 0.0k think, 0k ctx"
+    )
+
+
+def test_bookkeeping_without_a_result_gets_no_note(tmp_path, capsys):
+    log = session_log(tmp_path / "20261002-114315.jsonl", COMMAND_LIFECYCLE)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["closed"] is False
+    assert summary["note"] is None
+
+
+def test_two_results_give_the_last_cost_the_summed_turns_and_the_last_time(
+    tmp_path, capsys
+):
+    log = session_log(tmp_path / "20261002-114315.jsonl", *TWO_RESULTS)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["closed"] is True
+    assert summary["cost"] == 2.75
+    assert summary["turns"] == 48
+    assert summary["elapsed"] == "12m00s"
+    assert "$2.75 est., 12m00s wall, 48 turns" in summary["note"]
 
 
 def test_the_last_result_sets_the_cost(tmp_path, capsys):
