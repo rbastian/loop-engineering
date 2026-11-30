@@ -40,5 +40,12 @@
     "cached_input": 0.26,
     "output": 4.40,
     "checked": "2026-11-09"
+  },
+  "gemini-4-hydrogen": {
+    "provider": "google",
+    "input": 1.50,
+    "cached_input": 0.075,
+    "output": 7.50,
+    "checked": "2026-11-29"
   }
 }

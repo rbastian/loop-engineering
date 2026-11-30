@@ -190,7 +190,7 @@ UNPRICED = {
 # The UNPRICED engines that watch.py prices itself from prices.json: the
 # provider of their entries, and its name in the cost note. A session of one
 # of these whose every model has a price goes into COSTS like a Claude one.
-ESTIMATED = {"fw": ("fireworks", "Fireworks")}
+ESTIMATED = {"fw": ("fireworks", "Fireworks"), "agy": ("google", "Google")}
 
 # Per-million-token prices by model ID, for the engines whose own figure is
 # wrong or missing. It sits beside watch.py, so update.sh installs both.
@@ -200,6 +200,9 @@ PRICES_PATH = Path(__file__).with_name("prices.json")
 PRICES: dict | None = None
 # One trailing bracketed suffix on a model ID, such as [1m] for a long context.
 MODEL_SUFFIX = re.compile(r"\[[^\[\]]*\]$")
+# One trailing effort level on a model ID, such as agy's gemini-4-hydrogen-medium.
+# Google charges the same at every level, so the price is the base ID's.
+EFFORT_SUFFIX = re.compile(r"-(?:low|medium|high|xhigh)$")
 
 
 def load_prices() -> dict:
@@ -229,13 +232,14 @@ def estimate(
     Fireworks' Anthropic endpoint count it, so each token is billed once at
     its own rate. A cache write bills at cache_write, or at the input rate
     when the entry has none. None when the model, or its base ID without a
-    bracketed suffix, has no entry for the provider, or the entry is
-    malformed.
+    bracketed suffix or an effort level, has no entry for the provider, or the
+    entry is malformed.
     """
     prices = load_prices()
     entry = prices.get(model)
-    if entry is None:
-        entry = prices.get(MODEL_SUFFIX.sub("", model))
+    for suffix in (MODEL_SUFFIX, EFFORT_SUFFIX):
+        if entry is None:
+            entry = prices.get(suffix.sub("", model))
     if not isinstance(entry, dict) or entry.get("provider") != provider:
         return None
     try:
@@ -1072,11 +1076,28 @@ def close_agy(event: dict) -> None:
         SESSION.thinking = thinking
     if cached := usage.get("cache_read_tokens"):
         SESSION.cached = cached
+    estimate_agy(usage)
     if not SESSION.turns and (turns := res.get("num_turns")):
         SESSION.turns = turns
     dur = res.get("duration_seconds")
     if SESSION.first and isinstance(dur, (int, float)):
         SESSION.last = SESSION.first + timedelta(seconds=dur)
+
+
+def estimate_agy(usage: dict) -> None:
+    """Price an agy session from its result usage, or leave it without a figure.
+
+    agy reports uncached input in input_tokens and cache reads separately in
+    cache_read_tokens, so each bills once at its own rate. Thinking tokens
+    bill at the output rate.
+    """
+    tokens = {
+        "inputTokens": usage.get("input_tokens") or 0,
+        "cacheReadInputTokens": usage.get("cache_read_tokens") or 0,
+        "outputTokens": (usage.get("output_tokens") or 0)
+        + (usage.get("thinking_tokens") or 0),
+    }
+    estimate_session(ESTIMATED["agy"][0], {SESSION.model: tokens})
 
 
 def note_tool(command: str) -> None:
