@@ -92,11 +92,13 @@ def roles_block(text: str) -> dict[str, str]:
 
 
 def test_an_invalid_loop_toml_stops_before_anything_runs(tmp_path):
-    run_sh, env = setup(tmp_path, {"coder.engine": "codex", "ship.mode": "pr"})
+    run_sh, env = setup(tmp_path, {"coder.engine": "gemini", "ship.mode": "pr"})
     result = run(tmp_path, run_sh, env)
     out = result.stdout + result.stderr
     assert result.returncode == 1
-    assert "loop.toml: coder.engine: must be claude or fw (got: codex)" in out
+    assert (
+        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)" in out
+    )
     assert "loop.toml: ship.github_account: must be set in pr mode" in out
     assert STARTED not in out
     assert calls(tmp_path) == []

@@ -4,7 +4,7 @@ import json
 import time
 
 import pytest
-from test_run_fw import lines_of
+from test_run_fw import args_of, lines_of
 from test_run_watchdog import alive, claude_pid, run_loop, setup_loop, write_exe
 
 AGY_MODEL = "gemini-4-neon-high"
@@ -15,7 +15,7 @@ def setup_agy(tmp_path, session_body: str = "exit 0\n") -> dict[str, str]:
     write_exe(
         tmp_path / "bin" / "agy",
         'echo $$ >"$WORK/claude.pid"\n'
-        'printf \'%s\\n\' "$@" >"$WORK/agy.args"\n' + session_body,
+        'printf \'%s\\0\' "$@" >"$WORK/agy.args"\n' + session_body,
     )
     env["LOOP_ENGINE"] = "agy"
     return env
@@ -34,12 +34,14 @@ def test_an_agy_session_runs_agy_print_mode(tmp_path, stream_log, model):
     result = run_loop(tmp_path, env)
 
     assert "agy exited with 0" in result.stdout, result.stdout
-    expected = ["-p", "code", "--dangerously-skip-permissions"]
+    expected = ["-p", "--dangerously-skip-permissions"]
     if model:
         expected += ["--model", model]
     if stream_log:
         expected += ["--output-format", "stream-json"]
-    assert lines_of(tmp_path / "agy.args") == expected
+    args = args_of(tmp_path / "agy.args")
+    assert args[1].startswith("code\n\n## Roles and paths\n")
+    assert args[:1] + args[2:] == expected
     if stream_log:
         first = json.loads(lines_of(tmp_path / "logs" / "current.jsonl")[0])
         assert first["type"] == "loop.session"

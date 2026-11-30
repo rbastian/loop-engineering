@@ -47,7 +47,7 @@ def test_fw_engines_and_models_go_into_loop_toml(tmp_path):
     assert values["reviewer"]["model"] == "kimi-latest"
 
 
-def test_codex_and_agy_engines_go_into_project_md(tmp_path):
+def test_codex_and_agy_engines_go_into_loop_toml(tmp_path):
     project = tmp_path / "proj"
     run_bootstrap(
         tmp_path,
@@ -60,11 +60,11 @@ def test_codex_and_agy_engines_go_into_project_md(tmp_path):
         },
         extra_stubs=("codex", "agy"),
     )
-    text = (project / ".loop" / "project.md").read_text()
-    assert "\nCODER_ENGINE=codex\n" in text
-    assert "\nCODER_MODEL=\n" in text
-    assert "\nREVIEWER_ENGINE=agy\n" in text
-    assert "\nREVIEWER_MODEL=gemini-4-neon-high\n" in text
+    values = roles(project)
+    assert values["coder"]["engine"] == "codex"
+    assert values["coder"]["model"] == ""
+    assert values["reviewer"]["engine"] == "agy"
+    assert values["reviewer"]["model"] == "gemini-4-neon-high"
 
 
 def test_unknown_engine_for_the_coder_is_rejected(tmp_path):

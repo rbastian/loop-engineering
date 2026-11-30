@@ -456,13 +456,16 @@ Make sure that `~/.local/bin` is on `PATH`. Both `fw` and `claude` must be on `P
 
 The launcher also has a Nexus credential fallback. Nexus v0.10.1 does not support `nexus key export --stored-only`. Set `FIREWORKS_API_KEY` instead.
 
-Set `CODER_ENGINE` or `REVIEWER_ENGINE` to `fw` in `.loop/project.md`. Do not quote the model in `.loop/project.md`. The scripts read the file with `sed`, not with a shell, so quotes become part of the model.
+Set `engine` to `fw` under `[coder]` or `[reviewer]` in `.loop/loop.toml`. TOML strings take double quotes.
 
-```bash
-CODER_ENGINE=fw
-CODER_MODEL=accounts/fireworks/models/kimi-k3p1-pro[1m]
-REVIEWER_ENGINE=fw
-REVIEWER_MODEL=glm-fast-latest[1m]
+```toml
+[coder]
+engine = "fw"
+model = "accounts/fireworks/models/kimi-k3p1-pro[1m]"
+
+[reviewer]
+engine = "fw"
+model = "glm-fast-latest[1m]"
 ```
 
 Quote a model only on a command line or in an environment assignment, for example `LOOP_REVIEWER_MODEL='glm-fast-latest[1m]'`, because the shell reads `[1m]` as a glob pattern.

@@ -139,8 +139,9 @@ def test_agy_missing_from_path_exits_1(tmp_path, role):
 def test_unknown_engine_is_not_allowed_for_the_coder(tmp_path):
     result, commands = run_layout(tmp_path, ["CODER_ENGINE=gemini"])
     assert result.returncode == 1
-    assert "loop.toml: coder.engine: must be claude or fw (got: codex)" in (
-        result.stderr
+    assert (
+        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)"
+        in result.stderr
     )
     assert "is not valid" in result.stdout
     assert commands == {}
@@ -148,9 +149,12 @@ def test_unknown_engine_is_not_allowed_for_the_coder(tmp_path):
 
 
 def test_an_engine_override_is_still_checked(tmp_path):
-    result, commands = run_layout(tmp_path, [], {"CODER_ENGINE": "codex"})
+    result, commands = run_layout(tmp_path, [], {"CODER_ENGINE": "gemini"})
     assert result.returncode == 1
-    assert "CODER_ENGINE must be one of: claude fw (got: codex)" in result.stdout
+    assert (
+        "CODER_ENGINE must be one of: claude codex fw agy (got: gemini)"
+        in result.stdout
+    )
     assert commands == {}
 
 
