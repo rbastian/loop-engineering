@@ -664,8 +664,8 @@ def result_line(cost=5.38, output=58914, at=None, turns=3):
 
 # What a mid-session result really looks like, quoted from
 # /tmp/ralph-sessions/20261002-113222.jsonl: a background task posts a result
-# carrying a running total, then the agent works on for another hundred lines
-# before the session closes for real. Append it to a `session_log` to put a
+# carrying a running total, then the agent works on for another hundred lines.
+# The session counts as finished from that result (lpe-cpr). Append it to a `session_log` to put a
 # result in the middle of one.
 RESUMED = (
     result_line(cost=1.20, output=100),
@@ -695,10 +695,7 @@ COMMAND_LIFECYCLE = json.dumps(
 # cumulative for the session; the turns are per result.
 TWO_RESULTS = (
     result_line(cost=2.57, turns=42),
-    bash_line(
-        "uv run pytest -q",
-        at=(datetime.fromisoformat(STARTED) + timedelta(minutes=12)).isoformat(),
-    ),
+    RESUMED[1],
     result_line(cost=2.75, turns=6),
 )
 
@@ -879,9 +876,9 @@ def test_a_command_lifecycle_event_after_the_result_keeps_it_finished(tmp_path):
 
 
 def test_the_finish_time_comes_from_the_last_event_not_the_first_result(tmp_path):
-    """The mid-log result froze the finish at its own moment. Deriving the
-    marker makes the closing result read the time off the work that followed
-    it, and the cost is still the last result's rather than the sum."""
+    """The finish is the last result's, which reads the time off the work
+    that came before it, and the cost is still the last result's rather than
+    the sum."""
     feed_log(session_log(tmp_path / "20261002-113222.jsonl", *RESUMED, result_line()))
 
     assert watch.SESSION.phase_line().startswith(f"finished {ended(after=12)}")
@@ -1292,10 +1289,13 @@ def test_a_result_followed_by_a_command_lifecycle_event_gets_a_note(tmp_path, ca
     summary = summary_of(log, capsys=capsys)
 
     assert summary["closed"] is True
-    assert summary["note"] == (
-        f"Session cost: Ralph, cc/{MODEL}, $5.38 est., 7m00s wall, 3 turns,"
-        " 58.9k out, 0.0k think, 0k ctx"
-    )
+    assert (
+        summary["note"]
+        == summary_of(
+            session_log(tmp_path / "20261002-120000.jsonl", result_line()),
+            capsys=capsys,
+        )["note"]
+    ), "the trailing event changed the note"
 
 
 def test_bookkeeping_without_a_result_gets_no_note(tmp_path, capsys):

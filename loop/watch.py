@@ -402,8 +402,9 @@ class Session:
 
         The session is over from its first closing event, whatever follows:
         Claude Code writes bookkeeping such as `command_lifecycle` after the
-        final result (lpe-cpr). It ended at the last closing event read, and
-        --summary's `closed` follows the same rule.
+        final result (lpe-cpr). It ended at the last closing event read.
+        `closed` is a separate flag because of the case below: --summary must
+        still see a Codex replay as closed.
 
         Also None on a Codex replay, which knows the session ended but not
         when: it reads as a session still running.
@@ -431,8 +432,8 @@ class Session:
         return self.result_turns or self.turns
 
     def elapsed(self) -> str:
-        """From the start to the last closing event, or to the last event read
-        before one. Bookkeeping written after the result does not count."""
+        """From the start to the last closing event, else to the last event
+        read. Bookkeeping written after the result does not count."""
         end = self.result_at or self.last
         if not (self.first and end):
             return "?"
@@ -979,7 +980,7 @@ def close(event: dict) -> None:
     """Fold a session's closing result event into SESSION and into COSTS.
 
     This is the only event that reports what the session cost, and the first
-    one closes the session, whatever follows it (`Session.finished`). Four
+    one closes the session, whatever follows it (`Session.finished`). Three
     readings come off it:
 
     * total_cost_usd, stored against the log in COSTS, which explains why it
