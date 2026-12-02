@@ -106,7 +106,7 @@ In an interactive Claude Code session in your target project, inside herdr, run:
 /dev-env-setup
 ```
 
-The skill asks for the bead prefix, ship mode, human assignee, agent names and each role's engine. In `pr` mode it also asks for the GitHub account. Each role using `fw` needs a model. It configures Git, uv and Beads, installs the harness as `.loop/`, creates the agent worktrees and starts the loops and watchers. The loops wait until you assign work.
+The skill asks for the bead prefix, ship mode, human assignee, agent names and each role's engine. In `pr` mode it also asks for the GitHub account. Each role using `fw` needs a model. It configures Git, uv and Beads, installs the harness as `.loop/`, installs the review-bead skill and its cold-reader agent in `.claude/`, creates the agent worktrees and starts the loops and watchers. The loops wait until you assign work.
 
 **Before running setup:** bootstrap adds Python development dependencies. It runs formatting and lint fixes for new projects and runs the check-only gate for existing projects. The worktree script stages and commits all current changes; in `pr` mode, it also pushes `main` to `origin`. Run it only with changes you intend to include.
 

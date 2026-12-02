@@ -119,6 +119,9 @@ FILES="$(harness_files "$HARNESS/harness-files")"
 for f in $FILES project.template.md interactive.template.md; do
     [ -f "$HARNESS/$f" ] || { echo "ERROR: $HARNESS/$f not found (set LOOP_HOME)"; missing=1; }
 done
+for f in "$REVIEW_BEAD_SKILL" "$REVIEW_BEAD_AGENT"; do
+    [ -f "$LOOP_HOME/$f" ] || { echo "ERROR: $LOOP_HOME/$f not found (set LOOP_HOME)"; missing=1; }
+done
 [ "$missing" -eq 0 ] || exit 1
 
 cd "$PROJECT"
@@ -311,6 +314,11 @@ else
     fill_names "$HARNESS/project.template.md" "$CODER" "$REVIEWER" "$HUMAN" >.loop/project.md
     echo "wrote .loop/project.md for $NAME"
 fi
+
+step "review-bead skill"
+# The cold-reader agent follows the coder's model in .loop/loop.toml. Git
+# tracks both files, so they travel with the repository.
+install_review_bead "$PROJECT" .loop/loop.toml || exit 1
 
 step "gate"
 # On an existing repository, run only the checks: the format commands would

@@ -138,6 +138,7 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 | `config.py` | The one reader of `.loop/loop.toml`, the local configuration. It checks the file and prints its values. See [Configuration](#configuration). |
 | `harness-files` | The one list of the files that `bootstrap.sh` and `update.sh` copy into `.loop/`, one name per line. A new harness file needs one line in this list and no other change. |
 | `metrics.py` | The workload report. It shows the human time, lead time, review returns, escapes and token cost of each bead. |
+| `../skills/review-bead/` | The review-bead skill and its cold-reader agent. `bootstrap.sh` and `update.sh` install them into the project's `.claude/`. See [Review a bead before assignment](#review-a-bead-before-assignment). |
 | `../skills/dev-env-setup/scripts/queue.sh` | The queue script. It shows one agent's in-progress, ready and blocked beads. |
 | `tests/` | Tests for `watch.py`, `run.sh`, the setup scripts and the prompts. |
 
@@ -234,12 +235,19 @@ To set up a project by hand, follow these steps:
 3. Add `extend-exclude = [".loop"]` under `[tool.ruff]` in `pyproject.toml`, so that the gate does not lint the harness. pytest skips folders that start with a dot.
 4. Fill the placeholders in `interactive.template.md` and put the result into `CLAUDE.md` and `AGENTS.md`, after the first H1 heading and before the beads blocks.
 5. In `pr` mode, make sure that the repository has an `origin` remote, that `main` is on it, and that `gh` is authenticated.
-6. Create the worktrees from the primary checkout:
+6. Copy `../skills/review-bead/SKILL.md` to `.claude/skills/review-bead/SKILL.md` and `../skills/review-bead/agents/cold-reader.md` to `.claude/agents/cold-reader.md`. In the agent, replace `{{CODER_MODEL}}` with `coder.model` when the coder runs on `claude`, or delete the `model:` line.
+7. Create the worktrees from the primary checkout:
 
    ```bash
    git worktree add -b loop ../<name>-ralph main
    git worktree add --detach ../<name>-alice main
    ```
+
+## Review a bead before assignment
+
+Use the review-bead skill after a bead has a design and acceptance criteria, and before you assign it to the coder. In an interactive Claude Code session in the project, run `/review-bead <id>`, or ask the agent to review the bead for readiness. The skill starts the cold-reader agent, a fresh agent that reads the bead as the coder would and does not see the conversation. It then checks the bead against a checklist, asks you each design question, writes the answers into the bead and adds a `Readiness review` note. It assigns the bead to the coder only after you agree that the bead is ready.
+
+The cold reader runs on the coder's model when `coder.engine` is `claude`. For a coder on another engine, it runs on the session's model, and the note says that the cold read ran on a different model. After you change `coder.engine` or `coder.model` in `.loop/loop.toml`, run `update.sh` to rewrite the agent's `model` line.
 
 ## Running
 
@@ -578,7 +586,7 @@ Git tracks only `.loop/project.md`, the shared prose. Two lines in the project's
 
 The version stamp `.loop/HARNESS_VERSION` tells `update.sh` which version is installed. The stamp has two lines: `commit=`, the full SHA of the clone's HEAD, and `clone=`, the absolute path of the clone. `bootstrap.sh` and `update.sh` write it. If `loop/` in the clone contains uncommitted changes, `bootstrap.sh` adds the line `dirty=1` and prints a warning.
 
-When the clone has newer commits on `loop/` than the stamp, `layout.sh` prints one line. Only a commit to a file that `.loop/harness-files` lists, or to `loop/interactive.template.md`, counts. If `.loop/harness-files` is missing, every commit under `loop/` counts, and `update.sh` installs the list:
+When the clone has newer commits on `loop/` than the stamp, `layout.sh` prints one line. Only a commit to a file that `.loop/harness-files` lists, to `loop/interactive.template.md` or under `skills/review-bead/`, counts. If `.loop/harness-files` is missing, every commit under `loop/` or `skills/review-bead/` counts, and `update.sh` installs the list:
 
 ```text
 harness is 3 commits behind loop-engineering; run update.sh
@@ -598,7 +606,7 @@ To update a project, do these steps:
 
    `update.sh` finds the clone from its own location, like `bootstrap.sh`. Set `LOOP_HOME` to use another clone.
 4. Read the diff that `update.sh` prints. Make sure that neither combined prompt contains unresolved `{{...}}` placeholders: run `LOOP_PRINT_PROMPT=1 .loop/run.sh <agent> .loop/CODER.md`, and the same for `.loop/REVIEWER.md`.
-5. Commit only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md` or `AGENTS.md`. `update.sh` lists them and prints the next steps. In `pr` mode, open a pull request, merge it, and pull `main` in the primary checkout.
+5. Commit only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/skills/review-bead/SKILL.md` or `.claude/agents/cold-reader.md`. `update.sh` lists them and prints the next steps. In `pr` mode, open a pull request, merge it, and pull `main` in the primary checkout.
 6. Only after such a commit, reset each worktree to `main`. The coder's worktree is on the branch `loop`, so run `git reset --hard origin/main` there in `pr` mode, or `git reset --hard main` in `local` mode.
 7. Restart the loops and the watchers.
 
@@ -617,6 +625,8 @@ Apart from the migration, `update.sh` runs every check before it changes a file.
 `--force` skips only the local-edit check. All other checks still run.
 
 `update.sh` also refreshes the interactive section of `CLAUDE.md` and `AGENTS.md`. It fills `interactive.template.md` with the names in `.loop/loop.toml` and replaces the text between the `<!-- BEGIN LOOP INTERACTIVE -->` and `<!-- END LOOP INTERACTIVE -->` markers. A file without the section gets one, in the same place that `bootstrap.sh` puts it. Text outside the markers does not change.
+
+`update.sh` also replaces `.claude/skills/review-bead/SKILL.md` and `.claude/agents/cold-reader.md` with the clone's `skills/review-bead/`, and writes the agent's `model` line from `.loop/loop.toml`. See [Review a bead before assignment](#review-a-bead-before-assignment).
 
 ### Move routing state from notes to bd state
 

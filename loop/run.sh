@@ -392,13 +392,14 @@ pin_github_account
 # The paths in the loop-engineering clone whose commits count as drift:
 # loop/<name> for each line of harness-files beside run.sh, plus
 # loop/interactive.template.md, which update.sh renders into CLAUDE.md and
-# AGENTS.md. Without the list (an install from before loop/harness-files),
-# every commit under loop/ counts. The same function is in
+# AGENTS.md, and skills/review-bead, which it installs into .claude/. Without
+# the list (an install from before loop/harness-files), every commit under
+# loop/ or skills/review-bead counts. The same function is in
 # skills/dev-env-setup/scripts/lib.sh.
 harness_paths() {
-    local name list=loop/interactive.template.md
+    local name list="loop/interactive.template.md skills/review-bead"
     [ -f "$1/harness-files" ] || {
-        echo loop
+        echo loop skills/review-bead
         return 0
     }
     while read -r name || [ -n "$name" ]; do
