@@ -24,6 +24,8 @@ RULES = (
     ".loop/*",
     "!.loop/project.md",
 )
+# The files that git ignores after update.sh: all of .loop/ but project.md.
+IGNORED = (*FILES, "loop.toml", "HARNESS_VERSION")
 COMMIT_HINT = "git commit -m 'chore: stop tracking the installed loop harness'"
 
 
@@ -43,13 +45,9 @@ def test_bootstrap_adds_the_rules_once(tmp_path):
 def test_bootstrap_rules_ignore_all_but_project_md(tmp_path):
     project = tmp_path / "proj"
     run_bootstrap(tmp_path, project)
-    tracked_candidates = git(project, "ls-files", "--others", "--exclude-standard")
-    assert ".loop/project.md" in tracked_candidates.splitlines()
-    assert not [
-        p
-        for p in tracked_candidates.splitlines()
-        if p.startswith(".loop/") and p != ".loop/project.md"
-    ]
+    untracked = git(project, "ls-files", "--others", "--exclude-standard")
+    loop_files = [p for p in untracked.splitlines() if p.startswith(".loop/")]
+    assert loop_files == [".loop/project.md"]
 
 
 def test_update_adds_the_rules_and_untracks_the_harness(tmp_path):
@@ -63,17 +61,15 @@ def test_update_adds_the_rules_and_untracks_the_harness(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert rule_counts(project) == [1, 1, 1]
     assert git(project, "ls-files", ".loop") == ".loop/project.md"
-    for f in (*FILES, "loop.toml", "HARNESS_VERSION", "project.md"):
+    for f in (*IGNORED, "project.md"):
         assert (project / ".loop" / f).is_file(), f
     removed = sorted(
         git(project, "diff", "--cached", "--name-only", "--diff-filter=D").splitlines()
     )
-    expected = sorted(f".loop/{f}" for f in (*FILES, "loop.toml", "HARNESS_VERSION"))
+    expected = sorted(f".loop/{f}" for f in IGNORED)
     assert removed == expected
     for path in expected:
-        assert re.search(
-            rf"^untracked {re.escape(path)}\b", result.stdout, re.MULTILINE
-        ), path
+        assert f"untracked {path} (the file stays on disk)" in result.stdout
     assert COMMIT_HINT in result.stdout
     # The installed files changed, and the diff still shows it.
     assert "A new coder rule." in result.stdout
@@ -91,7 +87,7 @@ def test_after_update_git_status_tracks_only_project_md(tmp_path):
     ignored = git(
         project, "status", "--porcelain", "--ignored", "--", ".loop"
     ).splitlines()
-    expected = {f"!! .loop/{f}" for f in (*FILES, "loop.toml", "HARNESS_VERSION")}
+    expected = {f"!! .loop/{f}" for f in IGNORED}
     assert set(ignored) == expected
 
 
@@ -143,6 +139,4 @@ def test_no_script_reads_dot_loop_in_a_worktree():
             assert not re.search(r"WORKTREE\W*/\.loop", line, re.IGNORECASE), (
                 f"{script.name}:{n}: {line}"
             )
-    layout = (ROOT / "skills/dev-env-setup/scripts/layout.sh").read_text()
-    assert "$PROJECT/.loop/run.sh $CODER $PROJECT/.loop/CODER.md" in layout
-    assert "$PROJECT/.loop/run.sh $REVIEWER $PROJECT/.loop/REVIEWER.md" in layout
+    # test_layout_queue_panes.py checks that the loops run the primary's run.sh.

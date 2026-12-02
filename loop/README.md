@@ -609,7 +609,7 @@ Before lpe-0y3, the agents routed on the last marker in the bead notes. The huma
 Before lpe-wh5, `bootstrap.sh` installed the harness into `ralph/`. It now installs into `.loop/`. If a project has `ralph/` and no `.loop/`, `update.sh` moves the install and then updates it in the same run:
 
 1. It runs every check from [Update an installed harness](#update-an-installed-harness) against `ralph/`. If a check fails, it stops before the move.
-2. It moves the folder with `git mv ralph .loop`.
+2. It moves the folder to `.loop/`. Git keeps tracking only `project.md`, as `.loop/project.md`, and the rest of `ralph/` leaves the index.
 3. It changes each `ralph/` path in `.loop/project.md` to `.loop/`.
 4. It prints each line outside the interactive section of `CLAUDE.md` and `AGENTS.md` that still names `ralph/`. Change those lines by hand. The interactive section itself gets the new text.
 5. It prints the `RALPH_` to `LOOP_` renames from the table under [run.sh variables](#runsh-variables). Rename each variable that your shell or herdr setup sets.

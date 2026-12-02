@@ -280,7 +280,10 @@ echo "all checks passed"
 if [ "$INSTALL" = ralph ]; then
     echo
     echo "==> move ralph/ to .loop/"
-    git -C "$PROJECT" mv ralph .loop
+    # Git keeps tracking only project.md; the rest of ralph/ leaves the index.
+    mv "$PROJECT/ralph" "$PROJECT/.loop"
+    git -C "$PROJECT" rm -r --cached --quiet -- ralph
+    git -C "$PROJECT" add -- .loop/project.md
     DIR="$PROJECT/.loop"
     CONF="$DIR/project.md"
     TOML="$DIR/loop.toml"
@@ -332,9 +335,9 @@ if [ "$IGNORE_ADDED" -eq 1 ] || [ -n "$UNTRACK" ]; then
     echo "==> stop tracking the installed harness"
     [ "$IGNORE_ADDED" -eq 0 ] || echo "added the .loop/ ignore rules to .gitignore"
     if [ -n "$UNTRACK" ]; then
-        # --force: a file that git mv moved from ralph/ has staged content that
-        # matches neither HEAD nor the new copy. --cached keeps it on disk.
-        git -C "$PROJECT" rm -r --cached --force --quiet -- .loop ':(exclude).loop/project.md'
+        # The harness file names hold no spaces. --cached keeps them on disk.
+        # shellcheck disable=SC2086
+        git -C "$PROJECT" rm --cached --quiet -- $UNTRACK
         echo "$UNTRACK" | sed 's/$/ (the file stays on disk)/; s/^/untracked /'
     fi
     echo "Commit .gitignore and the removals: git commit -m 'chore: stop tracking the installed loop harness'"
@@ -347,11 +350,15 @@ for f in $FILES; do
     [ -f "$old" ] || old=/dev/null
     diff -u -L "$INSTALL/$f (before)" -L ".loop/$f" "$old" "$DIR/$f" || true
 done
-TRACKED="$(git -C "$PROJECT" status --porcelain -- .gitignore .loop ralph $DOCS)"
+TRACKED_PATHS=".gitignore .loop ralph $DOCS"
+# shellcheck disable=SC2086
+TRACKED="$(git -C "$PROJECT" status --short -- $TRACKED_PATHS)"
 if [ -n "$TRACKED" ]; then
-    git -C "$PROJECT" status --short -- .gitignore .loop ralph $DOCS
-    git -C "$PROJECT" --no-pager diff --stat -- .gitignore .loop $DOCS
-    git -C "$PROJECT" --no-pager diff -- .gitignore .loop $DOCS
+    echo "$TRACKED"
+    # shellcheck disable=SC2086
+    git -C "$PROJECT" --no-pager diff --stat -- $TRACKED_PATHS
+    # shellcheck disable=SC2086
+    git -C "$PROJECT" --no-pager diff -- $TRACKED_PATHS
 fi
 
 echo
