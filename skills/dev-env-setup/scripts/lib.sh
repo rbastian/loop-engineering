@@ -227,31 +227,43 @@ drift_line() {
     echo "harness is $count behind loop-engineering; run update.sh"
 }
 
-# The review-bead skill and its cold-reader agent, as paths under
-# skills/review-bead in the clone and under .claude/ in a project.
+# The review-bead skill and its cold-reader agent: the source paths in the
+# clone, and the installed paths in a project.
 REVIEW_BEAD_SKILL=skills/review-bead/SKILL.md
 REVIEW_BEAD_AGENT=skills/review-bead/agents/cold-reader.md
+REVIEW_BEAD_SKILL_DEST=.claude/skills/review-bead/SKILL.md
+REVIEW_BEAD_AGENT_DEST=.claude/agents/cold-reader.md
+
+# Print an error for each review-bead source file that the clone at LOOP_HOME
+# lacks, and fail when one is missing.
+review_bead_sources_ok() {
+    local f ok=0
+    for f in "$REVIEW_BEAD_SKILL" "$REVIEW_BEAD_AGENT"; do
+        [ -f "$LOOP_HOME/$f" ] || { echo "ERROR: $LOOP_HOME/$f not found (set LOOP_HOME)"; ok=1; }
+    done
+    return "$ok"
+}
 
 # Copy the review-bead skill and its cold-reader agent from the clone at
 # LOOP_HOME into .claude/ of the project at PROJECT, replace what is there,
-# and print each file it wrote. When coder.engine in the loop.toml TOML is
-# claude and coder.model is set, the agent gets model: <coder.model>. Else the
-# line goes, and the agent runs on the session's model. Commits nothing.
+# and print each file it wrote. When coder.engine in TOML is claude and
+# coder.model is set, the agent gets model: <coder.model>. Else the line
+# goes, and the agent runs on the session's model. Commits nothing.
 # Usage: install_review_bead PROJECT TOML
 install_review_bead() {
     local engine model
     engine=$(config_py --file "$2" get coder.engine) || return 1
     model=$(config_py --file "$2" get coder.model) || return 1
-    mkdir -p "$1/.claude/skills/review-bead" "$1/.claude/agents"
-    cp "$LOOP_HOME/$REVIEW_BEAD_SKILL" "$1/.claude/skills/review-bead/SKILL.md"
-    echo "wrote .claude/skills/review-bead/SKILL.md"
+    mkdir -p "$1/${REVIEW_BEAD_SKILL_DEST%/*}" "$1/${REVIEW_BEAD_AGENT_DEST%/*}"
+    cp "$LOOP_HOME/$REVIEW_BEAD_SKILL" "$1/$REVIEW_BEAD_SKILL_DEST"
+    echo "wrote $REVIEW_BEAD_SKILL_DEST"
     # valid_model allows no # in a model, so it is safe as the sed delimiter.
     if [ "$engine" = claude ] && [ -n "$model" ]; then
         sed "s#^model: {{CODER_MODEL}}\$#model: $model#" "$LOOP_HOME/$REVIEW_BEAD_AGENT"
     else
         sed '/^model: {{CODER_MODEL}}$/d' "$LOOP_HOME/$REVIEW_BEAD_AGENT"
-    fi >"$1/.claude/agents/cold-reader.md"
-    echo "wrote .claude/agents/cold-reader.md"
+    fi >"$1/$REVIEW_BEAD_AGENT_DEST"
+    echo "wrote $REVIEW_BEAD_AGENT_DEST"
 }
 
 # Succeeds when MODEL is safe to write into .loop/loop.toml and into a pane

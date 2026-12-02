@@ -6,7 +6,6 @@ frontmatter when the coder runs on claude. A commit under skills/review-bead/
 counts as harness drift.
 """
 
-import re
 import subprocess
 from pathlib import Path
 
@@ -99,29 +98,7 @@ def test_bootstrap_installs_the_model_of_a_claude_coder(tmp_path):
     agent = (project / INSTALLED_AGENT).read_text()
     assert model_lines(agent) == ["model: claude-opus-5-5"]
     assert agent == AGENT.read_text().replace(PLACEHOLDER, "claude-opus-5-5")
-
-
-@pytest.mark.parametrize(
-    ("engine", "model"),
-    [("codex", ""), ("agy", "gemini-4-neon-high"), ("fw", "deepseek[1m]")],
-)
-def test_bootstrap_writes_no_model_for_another_engine(tmp_path, engine, model):
-    project = bootstrap(tmp_path, engine, model)
-    agent = (project / INSTALLED_AGENT).read_text()
-    assert model_lines(agent) == []
-    assert PLACEHOLDER not in agent
-    assert "tools: Bash, Read" in frontmatter(agent)
-
-
-def test_bootstrap_writes_no_model_for_claude_on_its_default(tmp_path):
-    project = bootstrap(tmp_path, "claude", "")
-    agent = (project / INSTALLED_AGENT).read_text()
-    assert model_lines(agent) == []
-    assert PLACEHOLDER not in agent
-
-
-def test_the_installed_files_are_not_ignored(tmp_path):
-    project = bootstrap(tmp_path, "claude", "claude-opus-5-5")
+    # The .loop/ ignore rules do not catch the installed files.
     result = subprocess.run(
         ["git", "-C", str(project), "check-ignore", INSTALLED_SKILL, INSTALLED_AGENT],
         capture_output=True,
@@ -129,6 +106,23 @@ def test_the_installed_files_are_not_ignored(tmp_path):
         check=False,
     )
     assert result.returncode == 1, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("engine", "model"),
+    [
+        ("codex", ""),
+        ("agy", "gemini-4-neon-high"),
+        ("fw", "deepseek[1m]"),
+        ("claude", ""),
+    ],
+)
+def test_bootstrap_writes_no_model_without_a_claude_model(tmp_path, engine, model):
+    project = bootstrap(tmp_path, engine, model)
+    agent = (project / INSTALLED_AGENT).read_text()
+    assert model_lines(agent) == []
+    assert PLACEHOLDER not in agent
+    assert "tools: Bash, Read" in frontmatter(agent)
 
 
 # Criterion 4: update.sh replaces the files and rewrites the model line.
@@ -195,23 +189,17 @@ def test_update_needs_the_source_in_the_clone(tmp_path):
 # Criterion 5: a commit under skills/review-bead/ is drift.
 
 
-@pytest.mark.parametrize("rel", ["SKILL.md", "agents/cold-reader.md"])
-def test_a_change_to_the_review_bead_source_is_drift(tmp_path, rel):
+@pytest.mark.parametrize("with_list", [True, False])
+def test_a_change_to_the_review_bead_source_is_drift(tmp_path, with_list):
     clone, harness = loop_project(tmp_path)
-    target = clone / "skills/review-bead" / rel
-    target.write_text(target.read_text() + "\n")
-    commit_all(clone, f"change {rel}")
+    if not with_list:
+        (harness / "harness-files").unlink()
+    for rel in ("SKILL.md", "agents/cold-reader.md"):
+        target = clone / "skills/review-bead" / rel
+        target.write_text(target.read_text() + "\n")
+    commit_all(clone, "change skills/review-bead/")
     assert ONE_BEHIND in run_loop(tmp_path, harness).stdout
     assert ONE_BEHIND in run_layout(tmp_path, harness.parent).stdout
-
-
-def test_a_change_to_the_source_is_drift_without_a_list(tmp_path):
-    clone, harness = loop_project(tmp_path)
-    (harness / "harness-files").unlink()
-    target = clone / "skills/review-bead/SKILL.md"
-    target.write_text(target.read_text() + "\n")
-    commit_all(clone, "change SKILL.md")
-    assert ONE_BEHIND in run_loop(tmp_path, harness).stdout
 
 
 def test_other_skills_are_not_drift(tmp_path):
@@ -231,6 +219,6 @@ def test_docs_describe_the_skill_and_the_installed_files():
     assert INSTALLED_SKILL in setup
     assert INSTALLED_AGENT in setup
     loop_readme = (ROOT / "loop/README.md").read_text()
-    assert re.search(r"review-bead", loop_readme)
+    assert "review-bead" in loop_readme
     assert "before" in loop_readme[loop_readme.index("review-bead") :]
     assert "review-bead" in (ROOT / "README.md").read_text()

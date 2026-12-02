@@ -57,9 +57,7 @@ FILES="$(harness_files "$HARNESS/harness-files")"
 for f in $FILES project.template.md interactive.template.md README.md; do
     [ -f "$HARNESS/$f" ] || { echo "ERROR: $HARNESS/$f not found (set LOOP_HOME)"; exit 1; }
 done
-for f in "$REVIEW_BEAD_SKILL" "$REVIEW_BEAD_AGENT"; do
-    [ -f "$LOOP_HOME/$f" ] || { echo "ERROR: $LOOP_HOME/$f not found (set LOOP_HOME)"; exit 1; }
-done
+review_bead_sources_ok || exit 1
 if ! clone_has_commit "$LOOP_HOME"; then
     echo "ERROR: $LOOP_HOME is not a git repository with a commit"
     exit 1
@@ -358,7 +356,7 @@ for f in $FILES; do
     [ -f "$old" ] || old=/dev/null
     diff -u -L "$INSTALL/$f (before)" -L ".loop/$f" "$old" "$DIR/$f" || true
 done
-TRACKED_PATHS=".gitignore .loop ralph $DOCS .claude/skills/review-bead .claude/agents/cold-reader.md"
+TRACKED_PATHS=".gitignore .loop ralph $DOCS $REVIEW_BEAD_SKILL_DEST $REVIEW_BEAD_AGENT_DEST"
 # shellcheck disable=SC2086
 TRACKED="$(git -C "$PROJECT" status --short -- $TRACKED_PATHS)"
 if [ -n "$TRACKED" ]; then

@@ -5,7 +5,7 @@ model: {{CODER_MODEL}}
 tools: Bash, Read
 ---
 
-You run on the same model as the coder when the coder runs on Claude, so that you see the bead as the coder will. `bootstrap.sh` and `update.sh` write `model` above from `coder.model` in `.loop/loop.toml`. When the coder runs on another engine, they write no `model` line, and you run on the session's model. Do not change the `model` line by hand: run `update.sh` after you change `coder.model`.
+When the coder runs on Claude, you run on its model, `coder.model` in `.loop/loop.toml`, so that you see the bead as the coder will.
 
 You are about to implement the bead whose ID you are given, in this repository, as the coder. But do not implement it, and do not change any file or bead. Use `bd` only to read.
 

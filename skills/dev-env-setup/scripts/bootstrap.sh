@@ -119,9 +119,7 @@ FILES="$(harness_files "$HARNESS/harness-files")"
 for f in $FILES project.template.md interactive.template.md; do
     [ -f "$HARNESS/$f" ] || { echo "ERROR: $HARNESS/$f not found (set LOOP_HOME)"; missing=1; }
 done
-for f in "$REVIEW_BEAD_SKILL" "$REVIEW_BEAD_AGENT"; do
-    [ -f "$LOOP_HOME/$f" ] || { echo "ERROR: $LOOP_HOME/$f not found (set LOOP_HOME)"; missing=1; }
-done
+review_bead_sources_ok || missing=1
 [ "$missing" -eq 0 ] || exit 1
 
 cd "$PROJECT"
