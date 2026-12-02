@@ -539,6 +539,7 @@ def test_the_list_names_every_harness_file_and_itself():
             "notify.py",
             "reply.py",
             "prices.json",
+            "metrics.py",
             "CODER.md",
             "REVIEWER.md",
             "harness-files",
