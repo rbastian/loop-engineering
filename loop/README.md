@@ -161,7 +161,7 @@ These variables control the overlay:
 
 ## Configuration
 
-`.loop/loop.toml` is the local configuration of the loop. It holds the facts that differ between machines: the paths, the agent names, the engines, the models and the ship mode. `config.py` is the one script that reads it. `run.sh`, `layout.sh`, `worktrees.sh`, `bootstrap.sh` and `update.sh` call it, and `notify.py` and `reply.py` call its `load` function. Each of them checks the file first. If the file is not valid, the script prints the error of each key path and stops before any loop, pane or worktree starts.
+`.loop/loop.toml` is the local configuration of the loop. It holds the facts that differ between machines: the paths, the agent names, the engines, the models and the ship mode. `config.py` is the one script that reads it. `run.sh`, `layout.sh`, `worktrees.sh`, `bootstrap.sh` and `update.sh` call it, and `notify.py`, `reply.py` and `metrics.py` call its `load` function. Each of them checks the file first. If the file is not valid, the script prints the error of each key path and stops before any loop, pane or worktree starts.
 
 The schema:
 
@@ -460,7 +460,7 @@ uv run .loop/metrics.py
 
 By default, the table shows the beads with a merged pull request. The `--all` option also shows beads in flight, with blank cells where data is missing. The `--since YYYY-MM-DD` option limits the report to beads merged on or after that date. The `--json` option prints the same data as JSON, and `--by-agent` separates the coder's cost from the reviewer's.
 
-The script reads the queue with `bd list --all --json`. It reads each pull request with `gh pr view <n> --json mergedAt`, as the account in `GITHUB_ACCOUNT`. If `gh` fails, the script prints a warning, leaves the lead time blank and continues.
+The script reads the queue with `bd list --all --json`. It reads each pull request with `gh pr view <n> --json mergedAt`, as the account in `github_account` under `[ship]` in `.loop/loop.toml`. If `gh` fails, the script prints a warning, leaves the lead time blank and continues.
 
 The lead time comes from the merge time of the pull request. A bead with no pull request, as in `local` mode, uses its close time, and the cell has a `*`. A `Session cost:` note with no dollar figure, for example `cost unknown (fw)`, marks the cost with a `+`.
 

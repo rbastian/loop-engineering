@@ -42,6 +42,10 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
+# The sibling config.py, in loop/ or .loop/.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config
+
 CODING_EVENT = "State change: loop → coding"
 HUMAN_TIME_RE = re.compile(r"Human time:\s*(\d+)m\b")
 REVIEW_FAILED_RE = re.compile(r"Review round \d+ failed:")
@@ -50,24 +54,33 @@ COST_RE = re.compile(r"\$(\d+(?:\.\d+)?)")
 SESSION_COST = "Session cost:"
 
 
-def find_project_file() -> Path | None:
-    """The project overlay, beside the installed script or above the source."""
+def find_loop_toml() -> Path | None:
+    """loop.toml, beside the installed script or above the source."""
     base = Path(__file__).resolve().parent
-    for candidate in (base / "project.md", base.parent / ".loop/project.md"):
+    for candidate in (base / "loop.toml", base.parent / ".loop/loop.toml"):
         if candidate.is_file():
             return candidate
     return None
 
 
-def read_overlay(path: Path | None) -> dict[str, str]:
-    values: dict[str, str] = {}
-    if path is None:
-        return values
-    for line in path.read_text().splitlines():
-        match = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", line.strip())
-        if match:
-            values[match.group(1)] = match.group(2).strip()
-    return values
+def read_settings() -> tuple[str, str, list[str]]:
+    """The GitHub account, the ship mode and the two agent names.
+
+    Without a valid loop.toml, warn and use the defaults: no account, pr mode,
+    Ralph and Alice.
+    """
+    path = find_loop_toml()
+    try:
+        if path is None:
+            raise config.ConfigError(["loop.toml: not found"])
+        values = config.load(path)
+    except config.ConfigError as error:
+        for line in error.errors:
+            warn(line)
+        return "", "pr", ["Ralph", "Alice"]
+    ship = values["ship"]
+    names = [values["coder"]["name"], values["reviewer"]["name"]]
+    return ship["github_account"], ship["mode"], names
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -429,10 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             parser.error(f"--since must be YYYY-MM-DD: {args.since}")
 
-    overlay = read_overlay(find_project_file())
-    account = overlay.get("GITHUB_ACCOUNT", "")
-    ship_mode = overlay.get("SHIP_MODE", "pr")
-    agents = [overlay.get("CODER", "Ralph"), overlay.get("REVIEWER", "Alice")]
+    account, ship_mode, agents = read_settings()
     agents = agents if args.by_agent else []
 
     rows = read_beads()

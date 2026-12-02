@@ -15,14 +15,23 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 METRICS = ROOT / "loop/metrics.py"
-PROJECT = """# Project
+CONFIG = ROOT / "loop/config.py"
+LOOP_TOML = """[project]
+primary = "/tmp/project"
+bead_prefix = "lpe"
+human = "Rob Bastian"
 
-```bash
-CODER=Ralph
-REVIEWER=Alice
-GITHUB_ACCOUNT=rbastian
-SHIP_MODE={ship_mode}
-```
+[ship]
+mode = "{ship_mode}"
+github_account = "{account}"
+
+[coder]
+name = "Ralph"
+worktree = "/tmp/project-ralph"
+
+[reviewer]
+name = "Alice"
+worktree = "/tmp/project-alice"
 """
 
 
@@ -104,8 +113,12 @@ def run_metrics(
     project = tmp_path / "project"
     (project / "loop").mkdir(parents=True)
     (project / ".loop").mkdir()
-    (project / ".loop/project.md").write_text(PROJECT.format(ship_mode=ship_mode))
+    account = "rbastian" if ship_mode == "pr" else ""
+    (project / ".loop/loop.toml").write_text(
+        LOOP_TOML.format(ship_mode=ship_mode, account=account)
+    )
     shutil.copy(METRICS, project / "loop/metrics.py")
+    shutil.copy(CONFIG, project / "loop/config.py")
 
     beads_file = project / "beads.json"
     beads_file.write_text(json.dumps(beads))
