@@ -6,10 +6,11 @@ import py_compile
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-from test_harness_drift import LIB_SH
+from _loop_toml import config, write_loop_toml
 from test_review_method import section
 from test_run_watchdog import write_exe
 
@@ -120,21 +121,14 @@ def test_root_readme_keeps_the_update_link_anchor():
     assert "### Update an installed harness" in loop_readme
 
 
-@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
-def test_fw_project_md_example_passes_the_setup_engine_check(tmp_path, role):
+@pytest.mark.parametrize("role", ["coder", "reviewer"])
+def test_fw_loop_toml_example_passes_the_config_check(tmp_path, role):
     readme = (ROOT / "loop" / "README.md").read_text()
-    project = tmp_path / "project.md"
-    project.write_text(section(readme, "Running an agent on Fireworks (fw)"))
-    script = (
-        'source "$1"; check_engine "" "$2" '
-        '"$(key_value "$3" "$2_ENGINE")" "$(key_value "$3" "$2_MODEL")"'
-    )
+    text = section(readme, "Running an agent on Fireworks (fw)")
+    example = tomllib.loads(text.split("```toml\n", 1)[1].split("```", 1)[0])
+    values = {f"{role}.{key}": value for key, value in example[role].items()}
 
-    result = subprocess.run(
-        ["bash", "-c", script, "check", str(LIB_SH), role, str(project)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    loaded = config.load(write_loop_toml(tmp_path / "loop.toml", values))
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert loaded[role]["engine"] == "fw"
+    assert loaded[role]["model"] == example[role]["model"]
