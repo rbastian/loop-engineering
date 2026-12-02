@@ -542,6 +542,15 @@ Use your configured agent name in place of `Ralph`.
 
 `bootstrap.sh` keeps the files that `.loop/` already holds, so a rerun does not install newer copies of the runner, the watcher or the prompts. `update.sh` in the setup skill does the update. It copies each file that `loop/harness-files` in your loop-engineering clone lists from `loop/` into `.loop/`. A file that is new in the list gets installed. It changes `.loop/project.md` only to migrate it (see [Migrate an old project.md](#migrate-an-old-projectmd)), and it commits nothing.
 
+Git tracks only `.loop/project.md`, the shared prose. Two lines in the project's `.gitignore`, under the comment `# Installed loop harness; only project.md is shared`, ignore the rest of `.loop/`: the installed copies, `HARNESS_VERSION` and `loop.toml`:
+
+```gitignore
+.loop/*
+!.loop/project.md
+```
+
+`bootstrap.sh` adds the lines to `.gitignore`. `update.sh` adds them when `.gitignore` lacks them, and runs `git rm --cached` on each tracked file in `.loop/` except `project.md`. The files stay on disk. `update.sh` prints each file that it untracked and the command that commits the change. A later run that changes nothing in git prints nothing about git.
+
 The version stamp `.loop/HARNESS_VERSION` tells `update.sh` which version is installed. The stamp has two lines: `commit=`, the full SHA of the clone's HEAD, and `clone=`, the absolute path of the clone. `bootstrap.sh` and `update.sh` write it. If `loop/` in the clone contains uncommitted changes, `bootstrap.sh` adds the line `dirty=1` and prints a warning.
 
 When the clone has newer commits on `loop/` than the stamp, `layout.sh` prints one line. Only a commit to a file that `.loop/harness-files` lists, or to `loop/interactive.template.md`, counts. If `.loop/harness-files` is missing, every commit under `loop/` counts, and `update.sh` installs the list:
@@ -564,9 +573,11 @@ To update a project, do these steps:
 
    `update.sh` finds the clone from its own location, like `bootstrap.sh`. Set `LOOP_HOME` to use another clone.
 4. Read the diff that `update.sh` prints. Make sure that neither combined prompt contains unresolved `{{...}}` placeholders: run `LOOP_PRINT_PROMPT=1 .loop/run.sh <agent> .loop/CODER.md`, and the same for `.loop/REVIEWER.md`.
-5. Commit the change. In `pr` mode, open a pull request, merge it, and pull `main` in the primary checkout.
-6. Reset each worktree to `main`. The coder's worktree is on the branch `loop`, so run `git reset --hard origin/main` there in `pr` mode, or `git reset --hard main` in `local` mode.
+5. Commit only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md` or `AGENTS.md`. `update.sh` lists them and prints the next steps. In `pr` mode, open a pull request, merge it, and pull `main` in the primary checkout.
+6. Only after such a commit, reset each worktree to `main`. The coder's worktree is on the branch `loop`, so run `git reset --hard origin/main` there in `pr` mode, or `git reset --hard main` in `local` mode.
 7. Restart the loops and the watchers.
+
+When no tracked file changed, `update.sh` prints `update.sh changed no tracked file. Restart the loops and the watchers.`, and steps 2, 5 and 6 are not needed. The loops and the watchers read `.loop/` in the primary checkout, never in a worktree.
 
 Apart from the migration, `update.sh` runs every check before it changes a file. If a check fails, it prints every failure, changes nothing more and exits 1. It checks these conditions:
 

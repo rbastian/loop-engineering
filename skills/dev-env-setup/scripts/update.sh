@@ -15,8 +15,9 @@
 # Every other check runs before any other file changes. If one fails,
 # update.sh prints all failures, changes nothing more and exits 1. Then it
 # copies the files that the clone's loop/harness-files lists, refreshes the
-# interactive section of CLAUDE.md and AGENTS.md, writes .loop/HARNESS_VERSION
-# and prints the diff. It changes .loop/project.md only in the migration and
+# interactive section of CLAUDE.md and AGENTS.md, writes .loop/HARNESS_VERSION,
+# adds the .loop/ ignore rules to .gitignore, untracks every .loop/ file except
+# project.md (the files stay on disk) and prints the diff. It changes .loop/project.md only in the migration and
 # in the ralph/ path rewrite, and it commits nothing.
 set -euo pipefail
 
