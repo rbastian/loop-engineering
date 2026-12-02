@@ -12,27 +12,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from _loop_toml import CONFIG_PY, write_loop_toml
 
 ROOT = Path(__file__).parents[2]
 METRICS = ROOT / "loop/metrics.py"
-CONFIG = ROOT / "loop/config.py"
-LOOP_TOML = """[project]
-primary = "/tmp/project"
-bead_prefix = "lpe"
-human = "Rob Bastian"
-
-[ship]
-mode = "{ship_mode}"
-github_account = "{account}"
-
-[coder]
-name = "Ralph"
-worktree = "/tmp/project-ralph"
-
-[reviewer]
-name = "Alice"
-worktree = "/tmp/project-alice"
-"""
 
 
 def bead(
@@ -114,11 +97,12 @@ def run_metrics(
     (project / "loop").mkdir(parents=True)
     (project / ".loop").mkdir()
     account = "rbastian" if ship_mode == "pr" else ""
-    (project / ".loop/loop.toml").write_text(
-        LOOP_TOML.format(ship_mode=ship_mode, account=account)
+    write_loop_toml(
+        project / ".loop/loop.toml",
+        {"ship.mode": ship_mode, "ship.github_account": account},
     )
     shutil.copy(METRICS, project / "loop/metrics.py")
-    shutil.copy(CONFIG, project / "loop/config.py")
+    shutil.copy(CONFIG_PY, project / "loop/config.py")
 
     beads_file = project / "beads.json"
     beads_file.write_text(json.dumps(beads))

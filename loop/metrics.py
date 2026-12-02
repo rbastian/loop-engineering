@@ -54,26 +54,17 @@ COST_RE = re.compile(r"\$(\d+(?:\.\d+)?)")
 SESSION_COST = "Session cost:"
 
 
-def find_loop_toml() -> Path | None:
-    """loop.toml, beside the installed script or above the source."""
-    base = Path(__file__).resolve().parent
-    for candidate in (base / "loop.toml", base.parent / ".loop/loop.toml"):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
 def read_settings() -> tuple[str, str, list[str]]:
-    """The GitHub account, the ship mode and the two agent names.
+    """The GitHub account, the ship mode and the two agent names, from
+    .loop/loop.toml of the project: the folder above this script's folder.
 
     Without a valid loop.toml, warn and use the defaults: no account, pr mode,
     Ralph and Alice.
     """
-    path = find_loop_toml()
     try:
-        if path is None:
-            raise config.ConfigError(["loop.toml: not found"])
-        values = config.load(path)
+        values = config.load(
+            Path(__file__).absolute().parent.parent / ".loop/loop.toml"
+        )
     except config.ConfigError as error:
         for line in error.errors:
             warn(line)
