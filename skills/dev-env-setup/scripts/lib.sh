@@ -112,6 +112,17 @@ write_stamp() {
     } >"$1"
 }
 
+# Add the rules that ignore the installed harness to GITIGNORE, when it lacks
+# them. Only .loop/project.md stays tracked. Fails when GITIGNORE has them
+# already. Usage: add_loop_ignore GITIGNORE
+add_loop_ignore() {
+    if grep -qxF '.loop/*' "$1" 2>/dev/null && grep -qxF '!.loop/project.md' "$1"; then
+        return 1
+    fi
+    [ -s "$1" ] && echo >>"$1"
+    printf '%s\n' '# Installed loop harness; only project.md is shared' '.loop/*' '!.loop/project.md' >>"$1"
+}
+
 # One KEY=value line of FILE, a stamp such as .loop/HARNESS_VERSION. Prints
 # nothing when it has none. Usage: key_value FILE KEY
 key_value() {

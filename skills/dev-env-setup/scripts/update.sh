@@ -15,8 +15,9 @@
 # Every other check runs before any other file changes. If one fails,
 # update.sh prints all failures, changes nothing more and exits 1. Then it
 # copies the files that the clone's loop/harness-files lists, refreshes the
-# interactive section of CLAUDE.md and AGENTS.md, writes .loop/HARNESS_VERSION
-# and prints the diff. It changes .loop/project.md only in the migration and
+# interactive section of CLAUDE.md and AGENTS.md, writes .loop/HARNESS_VERSION,
+# adds the .loop/ ignore rules to .gitignore, untracks every .loop/ file except
+# project.md (the files stay on disk) and prints the diff. It changes .loop/project.md only in the migration and
 # in the ralph/ path rewrite, and it commits nothing.
 set -euo pipefail
 
@@ -279,7 +280,10 @@ echo "all checks passed"
 if [ "$INSTALL" = ralph ]; then
     echo
     echo "==> move ralph/ to .loop/"
-    git -C "$PROJECT" mv ralph .loop
+    # Git keeps tracking only project.md; the rest of ralph/ leaves the index.
+    mv "$PROJECT/ralph" "$PROJECT/.loop"
+    git -C "$PROJECT" rm -r --cached --quiet -- ralph
+    git -C "$PROJECT" add -- .loop/project.md
     DIR="$PROJECT/.loop"
     CONF="$DIR/project.md"
     TOML="$DIR/loop.toml"
@@ -303,7 +307,10 @@ fi
 
 echo
 echo "==> update .loop/ from $LOOP_HOME"
+# Git ignores the installed files, so the diff of each one comes from a copy.
+mkdir "$TMP/old"
 for f in $FILES; do
+    if [ -f "$DIR/$f" ]; then cp "$DIR/$f" "$TMP/old/$f"; fi
     cp "$HARNESS/$f" "$DIR/$f"
     case "$f" in *.sh | *.py) chmod +x "$DIR/$f" ;; esac
 done
@@ -319,13 +326,46 @@ done
 write_stamp "$STAMP" "$LOOP_HOME"
 echo "wrote .loop/HARNESS_VERSION: $(key_value "$STAMP" commit)"
 
-echo
-echo "==> changes"
-git -C "$PROJECT" status --short -- .loop $DOCS
-git -C "$PROJECT" --no-pager diff --stat -- .loop $DOCS
-git -C "$PROJECT" --no-pager diff -- .loop $DOCS
+# Git tracks only .loop/project.md. The untracked files stay on disk.
+IGNORE_ADDED=0
+add_loop_ignore "$PROJECT/.gitignore" && IGNORE_ADDED=1
+UNTRACK="$(git -C "$PROJECT" ls-files -- .loop ':(exclude).loop/project.md')"
+if [ "$IGNORE_ADDED" -eq 1 ] || [ -n "$UNTRACK" ]; then
+    echo
+    echo "==> stop tracking the installed harness"
+    [ "$IGNORE_ADDED" -eq 0 ] || echo "added the .loop/ ignore rules to .gitignore"
+    if [ -n "$UNTRACK" ]; then
+        # The harness file names hold no spaces. --cached keeps them on disk.
+        # shellcheck disable=SC2086
+        git -C "$PROJECT" rm --cached --quiet -- $UNTRACK
+        echo "$UNTRACK" | sed 's/$/ (the file stays on disk)/; s/^/untracked /'
+    fi
+    echo "Commit .gitignore and the removals: git commit -m 'chore: stop tracking the installed loop harness'"
+fi
 
 echo
+echo "==> changes"
+for f in $FILES; do
+    old="$TMP/old/$f"
+    [ -f "$old" ] || old=/dev/null
+    diff -u -L "$INSTALL/$f (before)" -L ".loop/$f" "$old" "$DIR/$f" || true
+done
+TRACKED_PATHS=".gitignore .loop ralph $DOCS"
+# shellcheck disable=SC2086
+TRACKED="$(git -C "$PROJECT" status --short -- $TRACKED_PATHS)"
+if [ -n "$TRACKED" ]; then
+    echo "$TRACKED"
+    # shellcheck disable=SC2086
+    git -C "$PROJECT" --no-pager diff --stat -- $TRACKED_PATHS
+    # shellcheck disable=SC2086
+    git -C "$PROJECT" --no-pager diff -- $TRACKED_PATHS
+fi
+
+echo
+if [ -z "$TRACKED" ]; then
+    echo "update.sh changed no tracked file. Restart the loops and the watchers."
+    exit 0
+fi
 echo "update.sh committed nothing. Next:"
 if [ "$SHIP_MODE" = local ]; then
     echo "  1. Review the diff above and commit it on main."
