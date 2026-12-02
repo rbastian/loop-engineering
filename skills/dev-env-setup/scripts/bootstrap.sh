@@ -257,6 +257,8 @@ rm -f "$SECTION"
 
 step "harness"
 mkdir -p .loop
+# Git tracks only .loop/project.md, the shared prose.
+add_loop_ignore .gitignore && echo "added the .loop/ ignore rules to .gitignore"
 # CODER.md and REVIEWER.md hold only the loop protocol, so they copy unchanged.
 # The project prose goes in .loop/project.md, and the values in .loop/loop.toml.
 # run.sh appends both to each prompt.

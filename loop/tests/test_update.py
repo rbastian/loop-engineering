@@ -498,7 +498,10 @@ def test_migrates_an_old_ralph_install(tmp_path):
     assert "ralph/" not in md
     assert "The loop files are in .loop/ and .loop/run.sh." in md
     staged = git(project, "diff", "--cached", "--name-status", "-M")
-    assert "R" in staged and "ralph/run.sh" in staged and ".loop/run.sh" in staged
+    # lpe-umq.3: project.md moves; git stops tracking the rest of the harness.
+    assert "R100\tralph/project.md\t.loop/project.md" in staged.splitlines()
+    assert "D\tralph/run.sh" in staged.splitlines()
+    assert git(project, "ls-files", ".loop") == ".loop/project.md"
     refs = [
         line for line in result.stdout.splitlines() if line.startswith("  CLAUDE.md:")
     ]

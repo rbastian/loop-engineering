@@ -303,7 +303,10 @@ fi
 
 echo
 echo "==> update .loop/ from $LOOP_HOME"
+# Git ignores the installed files, so the diff of each one comes from a copy.
+mkdir "$TMP/old"
 for f in $FILES; do
+    if [ -f "$DIR/$f" ]; then cp "$DIR/$f" "$TMP/old/$f"; fi
     cp "$HARNESS/$f" "$DIR/$f"
     case "$f" in *.sh | *.py) chmod +x "$DIR/$f" ;; esac
 done
@@ -319,13 +322,42 @@ done
 write_stamp "$STAMP" "$LOOP_HOME"
 echo "wrote .loop/HARNESS_VERSION: $(key_value "$STAMP" commit)"
 
-echo
-echo "==> changes"
-git -C "$PROJECT" status --short -- .loop $DOCS
-git -C "$PROJECT" --no-pager diff --stat -- .loop $DOCS
-git -C "$PROJECT" --no-pager diff -- .loop $DOCS
+# Git tracks only .loop/project.md. The untracked files stay on disk.
+IGNORE_ADDED=0
+add_loop_ignore "$PROJECT/.gitignore" && IGNORE_ADDED=1
+UNTRACK="$(git -C "$PROJECT" ls-files -- .loop ':(exclude).loop/project.md')"
+if [ "$IGNORE_ADDED" -eq 1 ] || [ -n "$UNTRACK" ]; then
+    echo
+    echo "==> stop tracking the installed harness"
+    [ "$IGNORE_ADDED" -eq 0 ] || echo "added the .loop/ ignore rules to .gitignore"
+    if [ -n "$UNTRACK" ]; then
+        # --force: a file that git mv moved from ralph/ has staged content that
+        # matches neither HEAD nor the new copy. --cached keeps it on disk.
+        git -C "$PROJECT" rm -r --cached --force --quiet -- .loop ':(exclude).loop/project.md'
+        echo "$UNTRACK" | sed 's/$/ (the file stays on disk)/; s/^/untracked /'
+    fi
+    echo "Commit .gitignore and the removals: git commit -m 'chore: stop tracking the installed loop harness'"
+fi
 
 echo
+echo "==> changes"
+for f in $FILES; do
+    old="$TMP/old/$f"
+    [ -f "$old" ] || old=/dev/null
+    diff -u -L "$INSTALL/$f (before)" -L ".loop/$f" "$old" "$DIR/$f" || true
+done
+TRACKED="$(git -C "$PROJECT" status --porcelain -- .gitignore .loop ralph $DOCS)"
+if [ -n "$TRACKED" ]; then
+    git -C "$PROJECT" status --short -- .gitignore .loop ralph $DOCS
+    git -C "$PROJECT" --no-pager diff --stat -- .gitignore .loop $DOCS
+    git -C "$PROJECT" --no-pager diff -- .gitignore .loop $DOCS
+fi
+
+echo
+if [ -z "$TRACKED" ]; then
+    echo "update.sh changed no tracked file. Restart the loops and the watchers."
+    exit 0
+fi
 echo "update.sh committed nothing. Next:"
 if [ "$SHIP_MODE" = local ]; then
     echo "  1. Review the diff above and commit it on main."
