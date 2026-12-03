@@ -15,7 +15,8 @@
 # Every other check runs before any other file changes. If one fails,
 # update.sh prints all failures, changes nothing more and exits 1. Then it
 # copies the files that the clone's loop/harness-files lists, refreshes the
-# interactive section of CLAUDE.md and AGENTS.md, writes .loop/HARNESS_VERSION,
+# interactive section of CLAUDE.md and AGENTS.md, replaces the review-bead
+# skill and its cold-reader agent in .claude/, writes .loop/HARNESS_VERSION,
 # adds the .loop/ ignore rules to .gitignore, untracks every .loop/ file except
 # project.md (the files stay on disk) and prints the diff. It changes .loop/project.md only in the migration and
 # in the ralph/ path rewrite, and it commits nothing.
@@ -56,6 +57,7 @@ FILES="$(harness_files "$HARNESS/harness-files")"
 for f in $FILES project.template.md interactive.template.md README.md; do
     [ -f "$HARNESS/$f" ] || { echo "ERROR: $HARNESS/$f not found (set LOOP_HOME)"; exit 1; }
 done
+review_bead_sources_ok || exit 1
 if ! clone_has_commit "$LOOP_HOME"; then
     echo "ERROR: $LOOP_HOME is not a git repository with a commit"
     exit 1
@@ -323,6 +325,10 @@ for doc in $DOCS; do
     (cd "$PROJECT" && install_interactive "$doc" "$SECTION" replace)
 done
 
+echo
+echo "==> update the review-bead skill in .claude/ from $LOOP_HOME"
+install_review_bead "$PROJECT" "$TOML" || exit 1
+
 write_stamp "$STAMP" "$LOOP_HOME"
 echo "wrote .loop/HARNESS_VERSION: $(key_value "$STAMP" commit)"
 
@@ -350,7 +356,7 @@ for f in $FILES; do
     [ -f "$old" ] || old=/dev/null
     diff -u -L "$INSTALL/$f (before)" -L ".loop/$f" "$old" "$DIR/$f" || true
 done
-TRACKED_PATHS=".gitignore .loop ralph $DOCS"
+TRACKED_PATHS=".gitignore .loop ralph $DOCS $REVIEW_BEAD_SKILL_DEST $REVIEW_BEAD_AGENT_DEST"
 # shellcheck disable=SC2086
 TRACKED="$(git -C "$PROJECT" status --short -- $TRACKED_PATHS)"
 if [ -n "$TRACKED" ]; then

@@ -16,13 +16,20 @@ The scripts in `scripts/` do the mechanical work. Each script is safe to run twi
 
 | Script | What it does |
 |---|---|
-| `bootstrap.sh PROJECT_DIR BEAD_PREFIX [DEV_PACKAGE ...]` | Sets up git, uv, ruff, pytest and beads. Installs the loop files in `.loop/` and writes `.loop/loop.toml` and `.loop/project.md`. Adds the interactive section to `CLAUDE.md` and `AGENTS.md`. Runs the gate once |
+| `bootstrap.sh PROJECT_DIR BEAD_PREFIX [DEV_PACKAGE ...]` | Sets up git, uv, ruff, pytest and beads. Installs the loop files in `.loop/` and writes `.loop/loop.toml` and `.loop/project.md`. Adds the interactive section to `CLAUDE.md` and `AGENTS.md`. Installs the review-bead skill in `.claude/`. Runs the gate once |
 | `worktrees.sh PROJECT_DIR` | the first commit on `main`, then the push to `origin` in `pr` mode, then the two worktrees: the coder on branch `loop`, the reviewer on a detached HEAD |
 | `layout.sh PROJECT_DIR` | a `<name> loop` tab with a queue above each agent's loop. The calling tab holds both watchers and a Beads pane |
 | `queue.sh [--watch] AGENT` | one agent's beads, grouped into In progress, Ready next and Waiting sections |
-| `update.sh PROJECT_DIR [--force]` | Updates an installed loop from the clone's current `loop/`. A failed check leaves the install unchanged. It commits nothing, and an update needs a commit and a worktree reset only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md` or `AGENTS.md`. See `loop/README.md` for instructions |
+| `update.sh PROJECT_DIR [--force]` | Updates an installed loop from the clone's current `loop/`. A failed check leaves the install unchanged. It commits nothing, and an update needs a commit and a worktree reset only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md`, `AGENTS.md` or the review-bead files in `.claude/`. See `loop/README.md` for instructions |
 
 `loop/harness-files` in the clone is the one list of the files that `bootstrap.sh` and `update.sh` copy into `.loop/`. `run.sh` and `layout.sh` read the installed copy to find drift. A new harness file needs one line in that list and no other change.
+
+`bootstrap.sh` and `update.sh` also install the review-bead skill from `skills/review-bead/` in the clone. Both replace what is there and print each file they wrote:
+
+- `skills/review-bead/SKILL.md` goes to `.claude/skills/review-bead/SKILL.md`.
+- `skills/review-bead/agents/cold-reader.md` goes to `.claude/agents/cold-reader.md`. When `coder.engine` in `.loop/loop.toml` is `claude` and `coder.model` is set, the agent's frontmatter gets `model: <coder.model>`. For any other engine, it gets no `model` line.
+
+Git tracks both files, unlike `.loop/`, so they travel with the repository. A commit under `skills/review-bead/` counts as drift, like a commit to a listed harness file.
 
 `layout.sh` arranges the loop tab like this:
 

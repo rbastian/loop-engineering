@@ -195,14 +195,15 @@ harness_files() {
 # The paths in the loop-engineering clone whose commits count as drift for
 # the harness installed in DIR: loop/<name> for each line of
 # DIR/harness-files, plus loop/interactive.template.md, which update.sh renders
-# into CLAUDE.md and AGENTS.md. Without the list (an install from before
-# loop/harness-files), every commit under loop/ counts. run.sh holds the same
+# into CLAUDE.md and AGENTS.md, and skills/review-bead, which it installs into
+# .claude/. Without the list (an install from before loop/harness-files),
+# every commit under loop/ or skills/review-bead counts. run.sh holds the same
 # function, and a test checks that the two copies match.
 # Usage: HARNESS_PATHS=$(harness_paths DIR)
 harness_paths() {
-    local name list=loop/interactive.template.md
+    local name list="loop/interactive.template.md skills/review-bead"
     [ -f "$1/harness-files" ] || {
-        echo loop
+        echo loop skills/review-bead
         return 0
     }
     while read -r name || [ -n "$name" ]; do
@@ -224,6 +225,45 @@ drift_line() {
     count=$(git -C "$clone" rev-list --count "$commit..HEAD" -- $HARNESS_PATHS 2>/dev/null) || return 0
     case "$count" in 0) return 0 ;; 1) count="1 commit" ;; *) count="$count commits" ;; esac
     echo "harness is $count behind loop-engineering; run update.sh"
+}
+
+# The review-bead skill and its cold-reader agent: the source paths in the
+# clone, and the installed paths in a project.
+REVIEW_BEAD_SKILL=skills/review-bead/SKILL.md
+REVIEW_BEAD_AGENT=skills/review-bead/agents/cold-reader.md
+REVIEW_BEAD_SKILL_DEST=.claude/skills/review-bead/SKILL.md
+REVIEW_BEAD_AGENT_DEST=.claude/agents/cold-reader.md
+
+# Print an error for each review-bead source file that the clone at LOOP_HOME
+# lacks, and fail when one is missing.
+review_bead_sources_ok() {
+    local f ok=0
+    for f in "$REVIEW_BEAD_SKILL" "$REVIEW_BEAD_AGENT"; do
+        [ -f "$LOOP_HOME/$f" ] || { echo "ERROR: $LOOP_HOME/$f not found (set LOOP_HOME)"; ok=1; }
+    done
+    return "$ok"
+}
+
+# Copy the review-bead skill and its cold-reader agent from the clone at
+# LOOP_HOME into .claude/ of the project at PROJECT, replace what is there,
+# and print each file it wrote. When coder.engine in TOML is claude and
+# coder.model is set, the agent gets model: <coder.model>. Else the line
+# goes, and the agent runs on the session's model. Commits nothing.
+# Usage: install_review_bead PROJECT TOML
+install_review_bead() {
+    local engine model
+    engine=$(config_py --file "$2" get coder.engine) || return 1
+    model=$(config_py --file "$2" get coder.model) || return 1
+    mkdir -p "$1/${REVIEW_BEAD_SKILL_DEST%/*}" "$1/${REVIEW_BEAD_AGENT_DEST%/*}"
+    cp "$LOOP_HOME/$REVIEW_BEAD_SKILL" "$1/$REVIEW_BEAD_SKILL_DEST"
+    echo "wrote $REVIEW_BEAD_SKILL_DEST"
+    # valid_model allows no # in a model, so it is safe as the sed delimiter.
+    if [ "$engine" = claude ] && [ -n "$model" ]; then
+        sed "s#^model: {{CODER_MODEL}}\$#model: $model#" "$LOOP_HOME/$REVIEW_BEAD_AGENT"
+    else
+        sed '/^model: {{CODER_MODEL}}$/d' "$LOOP_HOME/$REVIEW_BEAD_AGENT"
+    fi >"$1/$REVIEW_BEAD_AGENT_DEST"
+    echo "wrote $REVIEW_BEAD_AGENT_DEST"
 }
 
 # Succeeds when MODEL is safe to write into .loop/loop.toml and into a pane

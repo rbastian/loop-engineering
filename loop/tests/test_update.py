@@ -71,6 +71,7 @@ def make_clone(tmp_path: Path) -> Path:
     (clone / "loop").mkdir(parents=True)
     for f in CLONE_FILES:
         shutil.copy2(ROOT / "loop" / f, clone / "loop" / f)
+    shutil.copytree(ROOT / "skills/review-bead", clone / "skills/review-bead")
     git(clone, "init", "-q", "-b", "main")
     commit_all(clone, "harness")
     return clone
