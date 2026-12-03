@@ -11,3 +11,7 @@ __pycache__/
 
 # Local secrets loaded by direnv
 .envrc
+
+# Installed loop harness; only project.md is shared
+.loop/*
+!.loop/project.md

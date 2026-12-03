@@ -10,25 +10,9 @@ Do not change `.loop/`. It is the installed copy that runs this loop, and the hu
 
 ## Roles
 
-```bash
-CODER=Ralph
-REVIEWER=Alice
-HUMAN=Rob Bastian
-CODER_ENGINE=claude
-CODER_MODEL=claude-opus-5-5
-REVIEWER_ENGINE=claude
-REVIEWER_MODEL=claude-sonnet-5-5
-BEAD_PREFIX=lpe
-```
-
 `$CODER` is the agent that implements beads. `$REVIEWER` is the agent that reviews them. Each name is the bead assignee that the agent's loop polls for. `$HUMAN` is the bd assignee for the human's queues: merge approval, acceptance and escalation. `BEAD_PREFIX` is the prefix of every bead ID in this project, and the watchers match bead IDs with it.
 
 ## Ship mode
-
-```bash
-SHIP_MODE=pr
-GITHUB_ACCOUNT=rbastian
-```
 
 `SHIP_MODE` is `pr` or `local`. `pr` is the default. `$CODER` pushes each branch to `origin` and opens a pull request against `main`. `$REVIEWER` reviews the branch and comments on the pull request. `$HUMAN` approves and merges it. `$BASE` is `origin/main`.
 
@@ -46,12 +30,6 @@ This list is the only place that says what each role can do on the GitHub remote
 - No agent pushes to `main`, creates or deletes tags or releases, changes the repository settings, or closes a pull request that another author opened.
 
 ## Paths
-
-```bash
-PRIMARY=/Users/robert.bastian/github.com/rbastian/loop-engineering
-CODER_WORKTREE=/Users/robert.bastian/github.com/rbastian/loop-engineering-ralph
-REVIEWER_WORKTREE=/Users/robert.bastian/github.com/rbastian/loop-engineering-alice
-```
 
 `PRIMARY` is the primary checkout, which belongs to `$HUMAN`. `CODER_WORKTREE` is the worktree of `$CODER`. `REVIEWER_WORKTREE` is the worktree of `$REVIEWER`.
 
