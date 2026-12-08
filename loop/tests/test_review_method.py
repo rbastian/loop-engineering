@@ -171,9 +171,8 @@ def test_freehand_review_runs_in_this_session_and_is_the_default_method():
     assert (
         "freehand-review starts no agents; finish it in this session before you decide."
     ) in text
+    rule = text[text.index("If the default method cannot run") :].split("\n\n")[0]
     assert (
         "On freehand, freehand-review is the default method, so it is not a review "
         "by hand in the sense of this rule."
-    ) in text
-    rule = text[text.index("If the default method cannot run") :].split("\n\n")[0]
-    assert "freehand" in rule
+    ) in rule

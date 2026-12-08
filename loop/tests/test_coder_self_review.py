@@ -5,16 +5,16 @@ pass that codex and agy take, written in the prompt itself.
 """
 
 import re
-from pathlib import Path
 
-LOOP = Path(__file__).parents[1]
-CODER = (LOOP / "CODER.md").read_text()
-REVIEWER = (LOOP / "REVIEWER.md").read_text()
+from test_review_method import REVIEWER, section
+from test_routing_state import CODER
 
 
 def step(number: int) -> str:
+    """One numbered step of CODER.md Phase 2, with its indented lines."""
+    phase2 = section(CODER, "Phase 2 — Clean")
     found = re.search(
-        rf"^{number}\. (.*?)(?=^\d+\. |^#)", CODER, re.DOTALL | re.MULTILINE
+        rf"^{number}\. (.*?)(?=^\d+\. |^\S|\Z)", phase2, re.DOTALL | re.MULTILINE
     )
     assert found, number
     return found[1]
