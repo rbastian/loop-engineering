@@ -155,14 +155,20 @@ fail() {
     printf '\nFAILED: %s\n' "$1"
 }
 
-# The run.sh processes of this project: the arguments name its install, or the
-# working directory is one of its worktrees. A process is never chosen by its
-# name alone, and update.sh never stops one.
+# A candidate has run.sh (bare or as a path) as its first word, or as its
+# second word after bash or sh (including login shells). It belongs to this
+# project if its arguments name the install or its cwd is in a worktree.
+# update.sh never stops a process.
 project_loops() {
-    local trees pid args cwd tree candidates="$TMP/candidates" cwds="$TMP/cwds"
+    local trees pid args cwd tree first second script candidates="$TMP/candidates" cwds="$TMP/cwds"
     : >"$candidates"
     ps -Ao pid=,args= | while read -r pid args; do
-        case "$args" in *run.sh | *run.sh\ *) ;; *) continue ;; esac
+        read -r first second _ <<<"$args"
+        case "${first##*/}" in
+            bash | sh | -bash | -sh) script="$second" ;;
+            *) script="$first" ;;
+        esac
+        case "$script" in run.sh | */run.sh) ;; *) continue ;; esac
         case "$args" in
             *"$PROJECT/$INSTALL/"* | *"$PROJECT_REAL/$INSTALL/"*) echo "  PID $pid: $args" ;;
             *) echo "$pid $args" >>"$candidates" ;;
