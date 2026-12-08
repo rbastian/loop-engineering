@@ -42,8 +42,8 @@ SCHEMA = {
 
 ALLOWED = {
     "ship.mode": ("pr", "local"),
-    "coder.engine": ("claude", "codex", "fw", "agy"),
-    "reviewer.engine": ("claude", "codex", "fw", "agy"),
+    "coder.engine": ("claude", "codex", "fw", "agy", "freehand"),
+    "reviewer.engine": ("claude", "codex", "fw", "agy", "freehand"),
 }
 
 PATHS = ("project.primary", "coder.worktree", "reviewer.worktree")
@@ -120,8 +120,9 @@ def _validate(data: dict) -> tuple[dict, list[str]]:
                 values[table][key] = given[key]
 
     for role in ("coder", "reviewer"):
-        if values[role].get("engine") == "fw" and values[role].get("model") == "":
-            errors.append(f"{role}.model: must be set when engine is fw")
+        engine = values[role].get("engine")
+        if engine in ("fw", "freehand") and values[role].get("model") == "":
+            errors.append(f"{role}.model: must be set when engine is {engine}")
 
     mode = values["ship"].get("mode")
     account = values["ship"].get("github_account")

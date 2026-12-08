@@ -140,7 +140,7 @@ def test_unknown_engine_is_not_allowed_for_the_coder(tmp_path):
     result, commands = run_layout(tmp_path, ["CODER_ENGINE=gemini"])
     assert result.returncode == 1
     assert (
-        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)"
+        "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)"
         in result.stderr
     )
     assert "is not valid" in result.stdout
