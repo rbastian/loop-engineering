@@ -109,6 +109,8 @@ COMMIT_START_RE = re.compile(r"(?:^|&&|;|\n)\s*git commit\b")
 # The event each engine ends a session with: Claude's `result`, Codex's
 # `turn.completed`. Both carry the usage the footer reports.
 CLOSING_KINDS = ("result", "turn.completed")
+# The engines whose events carry no clock of their own.
+CLOCKLESS = ("codex", "agy", "freehand")
 # --replay reads a log that finished long ago. Codex events carry no clock of
 # their own, so their arrival time belongs to the replay rather than to the
 # session, and a plausible wrong time is worse than a blank.
@@ -197,6 +199,9 @@ SELF_PRICED = {
         "total": "freehand sessions (cost unknown)",
     },
 }
+
+# What every engine with no figure, or no figure yet, says in its place.
+COST_WORDING = UNPRICED | SELF_PRICED
 
 # The UNPRICED engines that watch.py prices itself from prices.json: the
 # provider of their entries, and its name in the cost note. A session of one
@@ -287,7 +292,7 @@ def watcher_cost() -> str:
     counts = Counter(
         engine for name, engine in UNPRICED_SESSIONS.items() if name not in COSTS
     )
-    for engine, labels in (UNPRICED | SELF_PRICED).items():
+    for engine, labels in COST_WORDING.items():
         if counts[engine]:
             total += f" · {counts[engine]} {labels['total']}"
     return total
@@ -373,7 +378,7 @@ class Session:
         # it in place of the context size. None for every other engine.
         self.inputs = None
         # Freehand's text deltas since its last model call, tool or result.
-        self.text = ""
+        self.text: list[str] = []
         self.phase = ""
         self.announced = False
         # Whether any closing event was read, and the moment of the last one.
@@ -416,7 +421,7 @@ class Session:
         """
         if self.model:
             return self.model
-        if self.engine in ("codex", "agy", "freehand"):
+        if self.engine in CLOCKLESS:
             return f"{self.engine} default"
         return "?"
 
@@ -453,7 +458,7 @@ class Session:
         replay reads the log long afterwards, so its clock is the replay's and
         not the session's, and a plausible wrong time is worse than a blank.
         """
-        return self.engine in ("codex", "agy", "freehand") and REPLAYING
+        return self.engine in CLOCKLESS and REPLAYING
 
     def clock(self) -> datetime | None:
         """Our own clock, for the events that carry none of their own."""
@@ -1081,7 +1086,7 @@ def start_line(event: dict) -> None:
     """
     SESSION.engine = event.get("engine") or "claude"
     SESSION.model = event.get("model") or ""
-    if SESSION.engine in UNPRICED or SESSION.engine in SELF_PRICED:
+    if SESSION.engine in COST_WORDING:
         UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
     raw = event.get("started")
     if not raw:
@@ -1171,8 +1176,8 @@ def close_freehand(event: dict) -> None:
 def flush_text(stamp: str | None) -> None:
     """Print freehand's buffered text deltas as one line, and empty the buffer."""
     if SESSION.text:
-        say(stamp, SESSION.text)
-        SESSION.text = ""
+        say(stamp, "".join(SESSION.text))
+        SESSION.text = []
 
 
 def freehand_event(event: dict, show: bool = True) -> None:
@@ -1186,30 +1191,28 @@ def freehand_event(event: dict, show: bool = True) -> None:
     if moment := SESSION.clock():
         SESSION.last = moment
     kind = event.get("type")
-    stamp = stamp_of(event)
-    if show and kind in ("model_call", "tool_start", "result"):
-        flush_text(stamp)
+    command = ""
     if kind == "model_call":
         SESSION.turns += 1
     elif kind == "tool_start":
         args = event.get("args")
         command = args.get("command") if isinstance(args, dict) else None
-        if not isinstance(command, str):
-            note_tool("")
-            if show:
-                tool_line(stamp, "-", "bash", "")
-            return
+        command = command if isinstance(command, str) else ""
         note_tool(command)
-        if show:
-            tool_line(stamp, *classify_command(" ".join(command.split())))
     elif kind == "result":
         close_freehand(event)
-        if show:
-            PINNED.draw()
-    elif not show:
+    if not show:
         return
+    stamp = stamp_of(event)
+    if kind in ("model_call", "tool_start", "result"):
+        flush_text(stamp)
+    if kind == "tool_start":
+        command = " ".join(command.split())
+        tool_line(stamp, *(classify_command(command) if command else ("-", "bash", "")))
+    elif kind == "result":
+        PINNED.draw()
     elif kind == "text" and isinstance(delta := event.get("delta"), str):
-        SESSION.text += delta
+        SESSION.text.append(delta)
     elif kind == "retry":
         wait = event.get("wait_s")
         wait = round(wait) if isinstance(wait, (int, float)) else "?"
@@ -1253,7 +1256,7 @@ def track(event: dict, kind: str) -> None:
             SESSION.last = moment
     # Nothing above ever moves `last` on a Codex or Antigravity log, so without
     # this the footer's elapsed time would stick at `?` for the whole run.
-    if SESSION.engine in ("codex", "agy", "freehand") and (moment := SESSION.clock()):
+    if SESSION.engine in CLOCKLESS and (moment := SESSION.clock()):
         SESSION.last = moment
     if event.get("event") == "result":
         close_agy(event)
@@ -1603,7 +1606,7 @@ def cost_note(summary: dict) -> str:
         parts.append(f"{summary['elapsed']} wall")
     parts.append(f"{summary['turns']} turns")
     # Freehand reports a tool count of its own, so its note gives it.
-    if summary["inputs"] is not None:
+    if engine in SELF_PRICED:
         parts.append(f"{summary['tools']} tools")
     parts += [
         f"{summary['output'] / 1000:.1f}k out",

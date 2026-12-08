@@ -1731,6 +1731,9 @@ def agy_log(
     return path
 
 
+# The model of a freehand log (fh_log, below).
+FH_MODEL = "claude-opus-5-5"
+
 LABELLED_LOGS = {
     "claude": (
         lambda path: session_log(
@@ -1757,6 +1760,7 @@ LABELLED_LOGS = {
         "agy/agy default",
     ),
     "fw": (lambda path: fw_log(path, result_line(cost=3.10)), f"cc@fw/{FW_MODEL}"),
+    "freehand": (lambda path: fh_log(path, fh_result()), f"fh/{FH_MODEL}"),
 }
 
 
@@ -2097,7 +2101,6 @@ def test_agy_bills_and_counts_cached_tokens_once(tmp_path, capsys):
 # result event comes last, and its usage holds the session's totals and
 # Freehand's own cost_usd, which is 0 when Freehand does not know the price.
 
-FH_MODEL = "claude-opus-5-5"
 FH_SAYS = ["The gate ", "passes on ", "the branch."]
 
 
@@ -2289,7 +2292,6 @@ def test_a_freehand_retry_and_a_commandless_tool_are_shown(tmp_path, capsys):
     assert re.search(r"retry\s+rate limited, waiting 5s \(attempt 2\)", out)
     assert re.search(r"\bbash\s*$", out, re.MULTILINE)
     assert "secret thoughts" not in out
-    assert "── session ──" in out
 
 
 def test_a_replayed_freehand_log_invents_no_clock_times(tmp_path, capsys):
