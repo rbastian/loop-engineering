@@ -301,7 +301,7 @@ the initial solo sweep, but A had a lower stability median (115.39 s vs.
 copy). The pairs started at different loads (1-minute averages 9.40 and
 11.35), so the 92.55 s difference is not a controlled estimate of the
 scheduler effect. A's three additional solo runs took 110.96–143.18 s,
-versus 278.66 s for the serial baseline. Four workers also avoid the
+versus 278.66 s for the serial baseline. Neither four-worker pair had the
 failures seen in the `auto` pairs on this ten-core machine.
 
 Do **not** open a separate candidate C bead for gate speed now. The largest
