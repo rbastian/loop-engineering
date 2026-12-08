@@ -187,6 +187,17 @@ UNPRICED = {
     },
 }
 
+# The engines that report their own cost but not always a known one, and what
+# each says when it does not. Freehand reports cost_usd 0 for a model it has
+# no price for, so a session is priced or not one at a time (lpe-v10.2).
+SELF_PRICED = {
+    "freehand": {
+        "footer": "cost unknown (freehand)",
+        "note": "cost unknown (freehand)",
+        "total": "freehand sessions (cost unknown)",
+    },
+}
+
 # The UNPRICED engines that watch.py prices itself from prices.json: the
 # provider of their entries, and its name in the cost note. A session of one
 # of these whose every model has a price goes into COSTS like a Claude one.
@@ -276,7 +287,7 @@ def watcher_cost() -> str:
     counts = Counter(
         engine for name, engine in UNPRICED_SESSIONS.items() if name not in COSTS
     )
-    for engine, labels in UNPRICED.items():
+    for engine, labels in (UNPRICED | SELF_PRICED).items():
         if counts[engine]:
             total += f" · {counts[engine]} {labels['total']}"
     return total
@@ -297,6 +308,22 @@ def age_since(moment: datetime, now: datetime | None = None) -> str:
         return f"{hours}h {minutes}m"
     days, hours = divmod(hours, 24)
     return f"{days}d {hours}h"
+
+
+def ctx_parts(context: int, cached: int, inputs: int | None) -> list[str]:
+    """The input side of a footer or a cost note.
+
+    Codex reports its cached input beside the rest; the Claude path sums
+    cache reads into `context` instead, so it has no share to break out.
+    Freehand reports the whole session's input and no context size, so its
+    context reads `?`.
+    """
+    shown = (
+        f"{context / 1000:.0f}k ctx" if inputs is None else f"{inputs / 1000:.0f}k in"
+    )
+    if cached:
+        shown += f" ({cached / 1000:.0f}k cached)"
+    return [shown] if inputs is None else [shown, "? ctx"]
 
 
 class Session:
@@ -342,6 +369,11 @@ class Session:
         self.thinking = 0
         self.context = 0
         self.cached = 0
+        # The whole input, cache reads included, for an engine that reports
+        # it in place of the context size. None for every other engine.
+        self.inputs = None
+        # Freehand's text deltas since its last model call, tool or result.
+        self.text = ""
         self.phase = ""
         self.announced = False
         # Whether any closing event was read, and the moment of the last one.
@@ -384,7 +416,7 @@ class Session:
         """
         if self.model:
             return self.model
-        if self.engine in ("codex", "agy"):
+        if self.engine in ("codex", "agy", "freehand"):
             return f"{self.engine} default"
         return "?"
 
@@ -421,7 +453,7 @@ class Session:
         replay reads the log long afterwards, so its clock is the replay's and
         not the session's, and a plausible wrong time is worse than a blank.
         """
-        return self.engine in ("codex", "agy") and REPLAYING
+        return self.engine in ("codex", "agy", "freehand") and REPLAYING
 
     def clock(self) -> datetime | None:
         """Our own clock, for the events that carry none of their own."""
@@ -453,14 +485,11 @@ class Session:
             cost = f"session ${self.cost:.2f} est."
         elif self.engine in UNPRICED:
             cost = UNPRICED[self.engine]["footer"]
+        elif self.engine in SELF_PRICED and self.closed:
+            cost = SELF_PRICED[self.engine]["footer"]
         else:
             cost = "session cost at end"
-        ctx = f"{self.context / 1000:.0f}k ctx"
-        # Codex reports its cached input beside the rest; the Claude path
-        # sums cache reads into `context` instead, so it has no share to
-        # break out and reads exactly as it did before.
-        if self.cached:
-            ctx += f" ({self.cached / 1000:.0f}k cached)"
+        ctx = " \u00b7 ".join(ctx_parts(self.context, self.cached, self.inputs))
         return (
             f"{self.elapsed()} \u00b7 {self.turn_count} turns \u00b7 {self.tools} tools"
             f" \u00b7 {self.output / 1000:.1f}k out \u00b7 {self.thinking / 1000:.1f}k think"
@@ -1052,7 +1081,7 @@ def start_line(event: dict) -> None:
     """
     SESSION.engine = event.get("engine") or "claude"
     SESSION.model = event.get("model") or ""
-    if SESSION.engine in UNPRICED:
+    if SESSION.engine in UNPRICED or SESSION.engine in SELF_PRICED:
         UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
     raw = event.get("started")
     if not raw:
@@ -1115,6 +1144,85 @@ def estimate_agy(usage: dict) -> None:
     estimate_session(ESTIMATED["agy"][0], {SESSION.model: tokens})
 
 
+def close_freehand(event: dict) -> None:
+    """Fold a freehand `result`: the end of the session, its totals and cost.
+
+    The usage covers the whole session, so it replaces the live counts. A
+    cost_usd of 0 with output, or one that is not a number, is a price
+    Freehand did not know.
+    """
+    SESSION.closed = True
+    SESSION.result_at = SESSION.last or SESSION.clock()
+    usage = event.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    SESSION.turns = usage.get("model_calls") or SESSION.turns
+    SESSION.tools = usage.get("tool_calls") or SESSION.tools
+    SESSION.output = usage.get("output_tokens") or 0
+    SESSION.cached = usage.get("cached_tokens") or 0
+    SESSION.inputs = usage.get("input_tokens") or 0
+    cost = usage.get("cost_usd")
+    known = isinstance(cost, (int, float)) and not isinstance(cost, bool)
+    if known and not (cost == 0 and SESSION.output > 0):
+        COSTS[SESSION.name] = float(cost)
+    else:
+        COSTS.pop(SESSION.name, None)
+
+
+def flush_text(stamp: str | None) -> None:
+    """Print freehand's buffered text deltas as one line, and empty the buffer."""
+    if SESSION.text:
+        say(stamp, SESSION.text)
+        SESSION.text = ""
+
+
+def freehand_event(event: dict, show: bool = True) -> None:
+    """Fold, and with `show` print, one event of a freehand log.
+
+    Every event after the session line comes here and nowhere else: freehand
+    names one `result`, which Claude's `close` must not read. Its events carry
+    no clock. Types and fields this does not name are ignored, as Freehand's
+    docs ask.
+    """
+    if moment := SESSION.clock():
+        SESSION.last = moment
+    kind = event.get("type")
+    stamp = stamp_of(event)
+    if show and kind in ("model_call", "tool_start", "result"):
+        flush_text(stamp)
+    if kind == "model_call":
+        SESSION.turns += 1
+    elif kind == "tool_start":
+        args = event.get("args")
+        command = args.get("command") if isinstance(args, dict) else None
+        if not isinstance(command, str):
+            note_tool("")
+            if show:
+                tool_line(stamp, "-", "bash", "")
+            return
+        note_tool(command)
+        if show:
+            tool_line(stamp, *classify_command(" ".join(command.split())))
+    elif kind == "result":
+        close_freehand(event)
+        if show:
+            PINNED.draw()
+    elif not show:
+        return
+    elif kind == "text" and isinstance(delta := event.get("delta"), str):
+        SESSION.text += delta
+    elif kind == "retry":
+        wait = event.get("wait_s")
+        wait = round(wait) if isinstance(wait, (int, float)) else "?"
+        emit(
+            stamp,
+            "-",
+            "retry",
+            f"{event.get('reason')}, waiting {wait}s (attempt {event.get('attempt')})",
+        )
+    elif kind == "session":
+        emit(stamp, "-", SESSION_MARK, SESSION.label)
+
+
 def note_tool(command: str) -> None:
     """Count one tool call and, if it is the first to name a bead, take it.
 
@@ -1145,7 +1253,7 @@ def track(event: dict, kind: str) -> None:
             SESSION.last = moment
     # Nothing above ever moves `last` on a Codex or Antigravity log, so without
     # this the footer's elapsed time would stick at `?` for the whole run.
-    if SESSION.engine in ("codex", "agy") and (moment := SESSION.clock()):
+    if SESSION.engine in ("codex", "agy", "freehand") and (moment := SESSION.clock()):
         SESSION.last = moment
     if event.get("event") == "result":
         close_agy(event)
@@ -1309,8 +1417,11 @@ def agy_step(stamp: str | None, step: dict) -> None:
 
 
 def handle(event: dict) -> None:
-    stamp = stamp_of(event)
     kind = event.get("type") or event.get("event")
+    if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
+        freehand_event(event)
+        return
+    stamp = stamp_of(event)
     track(event, kind)
 
     if kind in SESSION_KINDS:
@@ -1360,7 +1471,11 @@ def handle(event: dict) -> None:
 
 def tally(event: dict) -> None:
     """`handle` with the printing left out, for the catch-up."""
-    track(event, event.get("type") or event.get("event"))
+    kind = event.get("type") or event.get("event")
+    if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
+        freehand_event(event, show=False)
+        return
+    track(event, kind)
 
 
 def feed(line: str, act=handle) -> None:
@@ -1452,6 +1567,7 @@ def replay(path: Path) -> None:
     SESSION = Session(path.name)
     with open(path, encoding="utf-8", errors="replace") as fp:
         pump(fp)
+    flush_text(stamp_of({}))
     flush_pending()
     PINNED.stop()
     SESSION.footer()
@@ -1476,21 +1592,23 @@ def cost_note(summary: dict) -> str:
         cost = UNPRICED[engine]["note"]
         if engine in ESTIMATED:
             cost += ", model not in prices.json"
+    elif engine in SELF_PRICED and summary["cost"] is None:
+        cost = SELF_PRICED[engine]["note"]
     elif summary["cost"] is None:
         cost = "no cost reported"
     else:
         cost = f"${summary['cost']:.2f} est."
-    ctx = f"{summary['context'] / 1000:.0f}k ctx"
-    if summary["cached"]:
-        ctx += f" ({summary['cached'] / 1000:.0f}k cached)"
     parts = [summary["agent"], summary["label"], cost]
     if summary["elapsed"] != "?":
         parts.append(f"{summary['elapsed']} wall")
+    parts.append(f"{summary['turns']} turns")
+    # Freehand reports a tool count of its own, so its note gives it.
+    if summary["inputs"] is not None:
+        parts.append(f"{summary['tools']} tools")
     parts += [
-        f"{summary['turns']} turns",
         f"{summary['output'] / 1000:.1f}k out",
         f"{summary['thinking'] / 1000:.1f}k think",
-        ctx,
+        *ctx_parts(summary["context"], summary["cached"], summary["inputs"]),
     ]
     return "Session cost: " + ", ".join(parts)
 
@@ -1527,10 +1645,12 @@ def summarize(path: Path) -> dict:
         "prices_of": SESSION.prices_of,
         "elapsed": SESSION.elapsed(),
         "turns": SESSION.turn_count,
+        "tools": SESSION.tools,
         "output": SESSION.output,
         "thinking": SESSION.thinking,
         "context": SESSION.context,
         "cached": SESSION.cached,
+        "inputs": SESSION.inputs,
         "closed": SESSION.closed,
     }
     summary["note"] = cost_note(summary) if summary["closed"] else None
@@ -1557,6 +1677,7 @@ def follow(path_of, *, from_start: bool = False) -> None:
             PINNED.tick()
             time.sleep(POLL_SECONDS)
             continue
+        flush_text(stamp_of({}))
         PINNED.add(f"\u2500\u2500 watching {target.name} \u2500\u2500")
         flush_pending()  # the previous log's held line, under its own clock
         SESSION = Session(target.name)
@@ -1634,6 +1755,7 @@ def main(argv: list | None = None) -> int:
 def run(args) -> int:
     if args.file == Path("-"):
         pump(sys.stdin)
+        flush_text(stamp_of({}))
         return 0
     if args.file:
         replay(args.file) if args.replay else follow(

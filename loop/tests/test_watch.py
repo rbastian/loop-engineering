@@ -2089,3 +2089,213 @@ def test_agy_bills_and_counts_cached_tokens_once(tmp_path, capsys):
     assert summary["cost"] == pytest.approx(1.575)
     assert summary["context"] == 2_000_000
     assert summary["cached"] == 1_000_000
+
+
+# --- the freehand engine (lpe-v10.2) ------------------------------------------
+# A freehand log is run.sh's session line, then the stdout of `freehand -p
+# --json`: one JSON object per line, each with a "type" and no clock. The
+# result event comes last, and its usage holds the session's totals and
+# Freehand's own cost_usd, which is 0 when Freehand does not know the price.
+
+FH_MODEL = "claude-opus-5-5"
+FH_SAYS = ["The gate ", "passes on ", "the branch."]
+
+
+def fh(kind: str, **fields) -> str:
+    return json.dumps({"type": kind, **fields})
+
+
+def fh_result(cost=1.234, output=3_400, status="ok", **extra) -> str:
+    usage = {
+        "model_calls": 7,
+        "tool_calls": 12,
+        "input_tokens": 120_000,
+        "cached_tokens": 80_000,
+        "cache_write_tokens": 5_000,
+        "output_tokens": output,
+        "cost_usd": cost,
+        **extra,
+    }
+    return fh("result", status=status, summary="done", session="s1", usage=usage)
+
+
+def fh_log(path: Path, *tail: str) -> Path:
+    """A freehand session: a claim, a tool result, three text deltas, a turn."""
+    lines = [
+        session_line(engine="freehand", model=FH_MODEL),
+        fh("session", schema=1, id="s1", path="/tmp/s1", version="0.4", resumed=False),
+        fh("model_call", turn=1),
+        fh("tool_start", name="bash", args={"command": CLAIM, "timeout_s": 120}),
+        fh("tool_end", name="bash", result="ok"),
+        *(fh("text", delta=delta) for delta in FH_SAYS),
+        fh("model_call", turn=2),
+        *tail,
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_a_freehand_log_shows_its_tool_line_and_its_joined_text(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    assert watch.main(["--file", str(log), "--replay"]) == 0
+    out = capsys.readouterr().out
+    assert "PHASE 1   claim + branch   bd update agents-ype --claim" in out
+    lines = out.splitlines()
+    says = [
+        i for i, line in enumerate(lines) if "The gate passes on the branch." in line
+    ]
+    assert len(says) == 1, "the text deltas were not joined into one line"
+    assert "says" in lines[says[0]]
+    assert f"fh/{FH_MODEL}" in out
+
+
+def test_freehand_text_is_printed_before_the_next_model_call(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl")
+    watch.SESSION.name = log.name
+    events = log.read_text().splitlines()
+
+    for line in events[:-1]:
+        watch.feed(line)
+    watch.flush_pending()
+    assert "The gate passes" not in capsys.readouterr().out
+
+    watch.feed(events[-1])
+    watch.flush_pending()
+    assert "The gate passes on the branch." in capsys.readouterr().out
+
+
+def test_a_freehand_session_note_uses_its_cost_and_usage(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["bead"] == "agents-ype"
+    assert summary["engine"] == "freehand"
+    assert summary["cost"] == pytest.approx(1.234)
+    assert summary["turns"] == 7
+    assert summary["tools"] == 12
+    assert summary["output"] == 3_400
+    assert summary["cached"] == 80_000
+    assert summary["inputs"] == 120_000
+    assert summary["closed"] is True
+    assert summary["note"] == (
+        f"Session cost: Ralph, fh/{FH_MODEL}, $1.23 est., 7 turns, 12 tools,"
+        " 3.4k out, 0.0k think, 120k in (80k cached), ? ctx"
+    )
+
+
+@pytest.mark.parametrize("cost", [0, None, "1.5"])
+def test_a_freehand_session_without_a_known_price_says_cost_unknown(
+    tmp_path, capsys, cost
+):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result(cost=cost))
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] is None
+    assert "fh/claude-opus-5-5, cost unknown (freehand), 7 turns" in summary["note"]
+
+
+def test_a_freehand_session_with_no_output_and_no_cost_costs_nothing(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result(cost=0, output=0))
+
+    assert summary_of(log, capsys=capsys)["cost"] == 0
+
+
+def test_unknown_freehand_events_and_fields_are_ignored(tmp_path, capsys):
+    log = fh_log(
+        tmp_path / "20261208-100000.jsonl",
+        fh("telemetry", payload={"x": 1}),
+        fh("model_call", turn=3, extra_field=True),
+        fh_result(new_counter=9),
+    )
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] == pytest.approx(1.234)
+    assert summary["note"].startswith(f"Session cost: Ralph, fh/{FH_MODEL}, $1.23 est.")
+
+
+def test_the_footer_total_adds_only_a_known_freehand_cost(tmp_path):
+    feed_log(fh_log(tmp_path / "20261208-100000.jsonl", fh_result(cost=2.5)))
+    assert "session $2.50 est." in watch.SESSION.totals()
+
+    watch.SESSION = watch.Session()
+    feed_log(fh_log(tmp_path / "20261208-110000.jsonl", fh_result(cost=0)))
+
+    totals = watch.SESSION.totals()
+    assert "cost unknown (freehand)" in totals
+    assert "watcher $2.50 est. over 1 sessions" in totals
+    assert "1 freehand sessions (cost unknown)" in totals
+
+
+def test_a_running_freehand_session_promises_its_cost(tmp_path):
+    feed_log(fh_log(tmp_path / "20261208-100000.jsonl"))
+
+    assert "session cost at end" in watch.SESSION.totals()
+
+
+def test_a_failed_freehand_result_still_closes_and_records_its_cost(tmp_path):
+    feed_log(fh_log(tmp_path / "20261208-100000.jsonl", fh_result(status="error")))
+
+    assert watch.SESSION.closed is True
+    assert watch.SESSION.cost == pytest.approx(1.234)
+
+
+def test_a_freehand_result_reaches_neither_claude_nor_agy_closing(
+    tmp_path, capsys, monkeypatch
+):
+    def refuse(event):
+        raise AssertionError("a freehand result reached another engine's close")
+
+    monkeypatch.setattr(watch, "close", refuse)
+    monkeypatch.setattr(watch, "close_agy", refuse)
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    assert watch.main(["--file", str(log), "--replay"]) == 0
+    capsys.readouterr()
+    assert summary_of(log, capsys=capsys)["cost"] == pytest.approx(1.234)
+
+
+def test_buffered_freehand_text_is_printed_when_the_log_ends(tmp_path, capsys):
+    log = tmp_path / "20261208-100000.jsonl"
+    log.write_text(
+        "\n".join(
+            [
+                session_line(engine="freehand", model=FH_MODEL),
+                fh("model_call", turn=1),
+                fh("text", delta="Stopped "),
+                fh("text", delta="mid-thought."),
+            ]
+        )
+        + "\n"
+    )
+
+    assert watch.main(["--file", str(log), "--replay"]) == 0
+    assert "Stopped mid-thought." in capsys.readouterr().out
+
+
+def test_a_freehand_retry_and_a_commandless_tool_are_shown(tmp_path, capsys):
+    log = fh_log(
+        tmp_path / "20261208-100000.jsonl",
+        fh("retry", reason="rate limited", status=429, wait_s=4.6, attempt=2),
+        fh("tool_start", name="bash", args={}),
+        fh("reasoning", delta="secret thoughts"),
+    )
+
+    assert watch.main(["--file", str(log), "--replay"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(r"retry\s+rate limited, waiting 5s \(attempt 2\)", out)
+    assert re.search(r"\bbash\s*$", out, re.MULTILINE)
+    assert "secret thoughts" not in out
+    assert "── session ──" in out
+
+
+def test_a_replayed_freehand_log_invents_no_clock_times(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    assert watch.main(["--file", str(log), "--replay"]) == 0
+    out = capsys.readouterr().out
+    body = [line for line in out.splitlines() if "claim + branch" in line]
+    assert body and body[0].startswith(" " * 8)
