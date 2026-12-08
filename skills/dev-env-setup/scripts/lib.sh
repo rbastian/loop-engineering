@@ -276,9 +276,8 @@ valid_model() {
 
 # Check the engine and the model of one agent, ROLE CODER or REVIEWER. Both
 # roles can run on claude, codex, fw, agy or freehand. fw and freehand have no
-# default model. PREFIX
-# goes before the variable names in the errors: LOOP_ for bootstrap.sh, empty
-# for layout.sh. Prints the error and fails.
+# default model. PREFIX goes before the variable names in the errors: LOOP_
+# for bootstrap.sh, empty for layout.sh. Prints the error and fails.
 # Usage: check_engine PREFIX ROLE ENGINE MODEL
 check_engine() {
     local engine_var="$1${2}_ENGINE" model_var="$1${2}_MODEL" engines
