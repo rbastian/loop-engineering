@@ -12,11 +12,11 @@
 # The engine and the model of [coder] and [reviewer] pick each agent's CLI and
 # model. The environment variables CODER_ENGINE, CODER_MODEL, REVIEWER_ENGINE
 # and REVIEWER_MODEL override them for one start. Both roles run on claude,
-# codex, fw or agy. A missing or empty field gives the default: engine claude,
+# codex, fw, agy or freehand. A missing or empty field gives the default: engine claude,
 # model claude-opus-5-5 for the coder and claude-sonnet-5-5 for the reviewer
 # on claude, so the reviewer reviews with a different model. On codex and agy
-# the model has no default, and run.sh uses the CLI's default model. fw has no
-# default model, so an agent on fw needs one.
+# the model has no default, and run.sh uses the CLI's default model. fw and
+# freehand have no default model, so an agent on fw or freehand needs one.
 # Must run inside a herdr pane. Refuses to run twice for the same project.
 set -euo pipefail
 
@@ -67,6 +67,9 @@ pick_engine() {
             ;;
         fw)
             command -v fw >/dev/null 2>&1 || { echo "ERROR: $engine_var=fw, but fw is not on PATH (usually ~/.local/bin/fw)"; exit 1; }
+            ;;
+        freehand)
+            command -v freehand >/dev/null 2>&1 || { echo "ERROR: $engine_var=freehand, but freehand is not on PATH"; exit 1; }
             ;;
     esac
     printf -v "$engine_var" '%s' "$engine"

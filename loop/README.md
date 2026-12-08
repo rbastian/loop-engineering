@@ -150,7 +150,7 @@ The agent prompts hold only the loop protocol. They contain no facts about a pro
 2. `project.md`, the overlay. It is prose that the whole team shares: what the project is, the meaning of each role, the ship mode and the remote actions, the tech stack, the gate, the external services and the extra review checks.
 3. The "Roles and paths" block that `config.py roles` prints from `.loop/loop.toml`. It gives the values of the thirteen names, for example `CODER`, `SHIP_MODE` and `CODER_WORKTREE`. The block comes last, so it stays in the Project section that the role prompts name.
 
-`project.md` holds no values. Either role can run on `claude`, `codex`, `fw` or `agy`. See [Configuration](#configuration) for the values.
+`project.md` holds no values. Either role can run on `claude`, `codex`, `fw`, `agy` or `freehand`. See [Configuration](#configuration) for the values.
 
 To rename an agent, change its `name` in `loop.toml` and restart its loop with the new name. Then assign each open bead of the old name to the new name. Worktree and log paths do not need to follow the name.
 
@@ -178,13 +178,13 @@ github_account = "rbastian"         # required in pr mode, empty or absent in lo
 
 [coder]
 name = "Ralph"                      # required: the bd assignee that the coder's loop polls for
-engine = "claude"                   # claude, codex, fw or agy, default claude
+engine = "claude"                   # claude, codex, fw, agy or freehand, default claude
 model = "claude-opus-5-5"           # default "", the engine's default model
 worktree = "/path/to/project-ralph" # required
 
 [reviewer]
 name = "Alice"                      # required
-engine = "claude"                   # claude, codex, fw or agy, default claude
+engine = "claude"                   # claude, codex, fw, agy or freehand, default claude
 model = "claude-sonnet-5-5"         # default ""
 worktree = "/path/to/project-alice" # required
 ```
@@ -194,13 +194,13 @@ Every path must be absolute. `config.py` reports an error for each of these prob
 - An unknown table or key, or a missing required key.
 - An engine or a ship mode outside its allowed values.
 - A value that is not a string, or a value that contains `{{`.
-- Engine `fw` with an empty model.
+- Engine `fw` or `freehand` with an empty model.
 - An empty `github_account` in `pr` mode, or a `github_account` in `local` mode.
 - A relative path.
 - The same name for the coder and the reviewer.
 - A TOML syntax error, with its line number.
 
-Each error names the key path, for example `loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)`. One run prints every error, not only the first.
+Each error names the key path, for example `loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)`. One run prints every error, not only the first.
 
 The subcommands:
 
@@ -274,7 +274,7 @@ LOOP_LOG_DIR=/tmp/<name>-alice-sessions uv run .loop/watch.py --agent Alice --pr
 
 `--prefix` is `bead_prefix` under `[project]` in `.loop/loop.toml`. With it, the watcher matches only that project's bead IDs. Without it, the watcher matches any prefix, can name the wrong bead, and prints a warning. `run.sh` passes the prefix to `watch.py --summary`.
 
-`LOOP_ENGINE` selects the engine for a manual launch. Use `claude` (the default), `codex`, `fw` or `agy` for either role. `claude` and `fw` run Claude Code and support the coder's `/simplify` and reviewer's `/code-review` skills. For `fw`, put the launcher on `PATH` and set `LOOP_MODEL` to an explicit Fireworks model. `codex` runs `codex exec` (and `codex exec review` as reviewer) and uses the CLI's model selection when `LOOP_MODEL` is empty. `agy` runs the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy -p`, passing `--output-format stream-json` for stream logging and `--effort` when `LOOP_EFFORT` is set) and uses its default model when `LOOP_MODEL` is empty. `LOOP_EFFORT` optionally sets reasoning effort (`low`, `medium` or `high`), passed as `--effort` on `claude`/`agy` and `-c model_reasoning_effort=` on `codex`. Before the first headless Codex session, open `codex` once in the primary checkout, trust the project and approve its hooks.
+`LOOP_ENGINE` selects the engine for a manual launch. Use `claude` (the default), `codex`, `fw`, `agy` or `freehand` for either role. `claude` and `fw` run Claude Code and support the coder's `/simplify` and reviewer's `/code-review` skills. For `fw`, put the launcher on `PATH` and set `LOOP_MODEL` to an explicit Fireworks model. `codex` runs `codex exec` (and `codex exec review` as reviewer) and uses the CLI's model selection when `LOOP_MODEL` is empty. `agy` runs the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy -p`, passing `--output-format stream-json` for stream logging and `--effort` when `LOOP_EFFORT` is set) and uses its default model when `LOOP_MODEL` is empty. `freehand` runs `freehand -p` with the provider that the model prefix picks, and needs `LOOP_MODEL`. See [Running an agent on Freehand (freehand)](#running-an-agent-on-freehand-freehand). `LOOP_EFFORT` optionally sets reasoning effort (`low`, `medium` or `high`), passed as `--effort` on `claude`/`agy`/`freehand` and `-c model_reasoning_effort=` on `codex`. Before the first headless Codex session, open `codex` once in the primary checkout, trust the project and approve its hooks.
 
 ### Agent queues
 
@@ -354,8 +354,8 @@ A lock file stops a second reader: it prints that a reader already runs and exit
 | `LOOP_SHOW_BEAD=1` | Print `bd show` for each in-progress bead between sessions. |
 | `LOOP_SESSION_TIMEOUT` | The wall-clock limit per session. The default is `2h`. The value is a whole number with an optional suffix `s`, `m`, `h` or `d`. `0` means no limit. Any other value stops the loop at startup. See [Session time limit](#session-time-limit). |
 | `LOOP_KEEP_AWAKE=1` | Run each session under `caffeinate -i`, so that the Mac does not idle-sleep during a session. It is off by default. Without `caffeinate` on `PATH`, the loop prints one warning and runs without it. |
-| `LOOP_ENGINE` | `claude` (default) or `fw` for either role, or `codex` for the reviewer. |
-| `LOOP_MODEL` | The model for each session. A direct `run.sh` launch defaults to `claude-opus-5-5` on `claude` and leaves model selection to the CLI on `codex`. Required on `fw`. |
+| `LOOP_ENGINE` | `claude` (default), `fw` or `freehand` for either role, or `codex` for the reviewer. |
+| `LOOP_MODEL` | The model for each session. A direct `run.sh` launch defaults to `claude-opus-5-5` on `claude` and leaves model selection to the CLI on `codex`. Required on `fw` and `freehand`. |
 | `LOOP_OVERLAY` | The overlay file. The default is `project.md` beside the prompt file. `none` turns it off. |
 | `LOOP_PRINT_PROMPT=1` | Print the combined prompt and exit. |
 
@@ -397,7 +397,7 @@ The rows have these values:
 | Row | Value |
 |---|---|
 | title | The agent name and its role. If the name equals `coder.name` in `.loop/loop.toml`, the role is `coder`. If it equals `reviewer.name`, the role is `reviewer`. Otherwise, the role is `unknown role`. |
-| `harness` | The label in the same form as the watcher: `cc/<model>` on `claude`, `codex/<model>` on `codex` (`codex/codex default` with no model), and `cc@fw/<model>` on `fw`. |
+| `harness` | The label in the same form as the watcher: `cc/<model>` on `claude`, `codex/<model>` on `codex` (`codex/codex default` with no model), `cc@fw/<model>` on `fw`, and `fh/<model>` on `freehand`. |
 | `ship` | `pr, as <GITHUB_ACCOUNT>` in `pr` mode, and `local` in `local` mode. |
 | `prompt` | The prompt file and the overlay file. If `LOOP_OVERLAY=none`, the value is `+ no overlay`. |
 | `logs` | `LOOP_LOG_DIR`, or `off` without `LOOP_STREAM_LOG`. |
@@ -438,9 +438,9 @@ An agent cannot record what its own session cost. The cost arrives in the sessio
 Session cost: Ralph, cc/claude-opus-5-5, $1.84 est., 12m30s wall, 41 turns, 18.2k out, 3.1k think, 412k ctx
 ```
 
-The second field is the label `<harness>[@<provider>]/<model>`. Its first part is the agent CLI: `cc` for Claude Code and `codex` for Codex. If the requests go to a provider that is not the CLI's own, the label includes `@<provider>`. For example, `cc@fw/deepseek-flash-latest[1m]` names the `fw` engine on Fireworks. The watcher shows the same label in its header and on the `── session ──` line. Notes written before lpe-6v6.6 show the model alone, for example `claude-opus-5-5`. A tool that reads cost notes must accept both forms.
+The second field is the label `<harness>[@<provider>]/<model>`. Its first part is the agent CLI: `cc` for Claude Code, `codex` for Codex and `fh` for Freehand. If the requests go to a provider that is not the CLI's own, the label includes `@<provider>`. For example, `cc@fw/deepseek-flash-latest[1m]` names the `fw` engine on Fireworks. The watcher shows the same label in its header and on the `── session ──` line. Notes written before lpe-6v6.6 show the model alone, for example `claude-opus-5-5`. A tool that reads cost notes must accept both forms.
 
-The dollar figure is Claude Code's API-equivalent estimate, not a bill. Codex on a ChatGPT plan reports tokens and no dollar figure, and the note says so. Antigravity (`agy`) reports tokens and no dollar figure either, so `watch.py` estimates an `agy` session from its token counts and the `google` entries in `loop/prices.json`, for example `$2.43 est. (Google prices of 2026-11-29)`. The `gemini-4-hydrogen` entry prices Gemini 4 Hydrogen at every effort level: an effort suffix on the model ID (`-low`, `-medium`, `-high` or `-xhigh`) is stripped before the lookup. `agy` reports uncached input in `input_tokens` and the cache reads separately in `cache_read_tokens`, so each bills once, the cache reads at `cached_input`, and thinking tokens bill at the output rate. An `agy` session on a model without an entry keeps `no cost reported (Antigravity)`. Each session of a bead adds one note: the coder's rounds, the reviewer's rounds and any rebase. The sum of the notes is what the bead cost.
+The dollar figure is Claude Code's API-equivalent estimate, not a bill. Codex on a ChatGPT plan reports tokens and no dollar figure, and the note says so. Antigravity (`agy`) reports tokens and no dollar figure either, so `watch.py` estimates an `agy` session from its token counts and the `google` entries in `loop/prices.json`, for example `$2.43 est. (Google prices of 2026-11-29)`. The `gemini-4-hydrogen` entry prices Gemini 4 Hydrogen at every effort level: an effort suffix on the model ID (`-low`, `-medium`, `-high` or `-xhigh`) is stripped before the lookup. `agy` reports uncached input in `input_tokens` and the cache reads separately in `cache_read_tokens`, so each bills once, the cache reads at `cached_input`, and thinking tokens bill at the output rate. An `agy` session on a model without an entry keeps `no cost reported (Antigravity)`. Freehand reports its own dollar figure in `cost_usd`, so a `freehand` session needs no entry in `loop/prices.json`. A `freehand` session on a model that Freehand has no price for gets `cost unknown (freehand)`. Each session of a bead adds one note: the coder's rounds, the reviewer's rounds and any rebase. The sum of the notes is what the bead cost.
 
 `run.sh` takes the bead from the log: the coder's claim or commit tag, or the reviewer's review note. If the log names no bead, `run.sh` uses the one bead that the agent held when the session started. In these cases `run.sh` prints a warning and writes no note:
 
@@ -520,6 +520,46 @@ The recommended reviewer model is `glm-fast-latest[1m]` (GLM 5.3). In the review
 In the coder trial (`lpe-6v6.7`), `deepseek-flash-latest[1m]` worked. It cost about a quarter of the Opus cost. One session needed 311 small turns.
 
 This repository now runs its coder on Kimi K3.1 Pro, `accounts/fireworks/models/kimi-k3p1-pro[1m]`. That choice is in trial. No measured result is available.
+
+## Running an agent on Freehand (freehand)
+
+[Freehand](https://github.com/microsoft/FreeHand) is a minimal agent harness. It gives the model a short runtime description and one bash tool. The loop runs it with `freehand -p`.
+
+Install it with uv:
+
+```bash
+uv tool install freehand-ai
+```
+
+Make sure that `freehand` is on `PATH`. Then sign in to the provider of each model that you use:
+
+- For OpenAI models, run `freehand login`.
+- For Anthropic models, run `freehand login anthropic`.
+- For Gemini models, set `GEMINI_API_KEY` in the shell that starts the loop.
+
+Set `engine` to `freehand` under `[coder]` or `[reviewer]` in `.loop/loop.toml`. `freehand` has no default model, so each agent on `freehand` must have one.
+
+```toml
+[coder]
+engine = "freehand"
+model = "claude-opus-5-5"
+
+[reviewer]
+engine = "freehand"
+model = "gemini-4-neon"
+```
+
+Freehand does not get the provider from the model name, so `run.sh` gets it from the model prefix:
+
+- A `claude-*` model uses the `anthropic` provider.
+- A `gpt-*` model, for example `gpt-6.2-sol`, uses the `openai-responses` provider.
+- A `gemini-*` model uses the OpenAI-compatible endpoint of Google with `GEMINI_API_KEY`.
+
+A model with another prefix stops the loop at start. A `gemini-*` model without `GEMINI_API_KEY` in the environment also stops the loop at start.
+
+The watcher labels a Freehand session `fh/<model>`. Freehand reports the session cost in `cost_usd` in its result event, so the cost note needs no entry in `loop/prices.json`. If Freehand has no price for the model, the note says `cost unknown (freehand)`.
+
+A Freehand session gets only the prompt from `CODER.md` or `REVIEWER.md`. The loop does not mark the worktree as trusted, so Freehand does not load `CLAUDE.md`, `AGENTS.md` or project skills, and it runs no skills or slash commands. The coder does its Phase 2 review pass itself, and the reviewer uses `freehand-review`, a review method that the prompt writes out step by step. Freehand has no sandbox. The agent runs every bash command with your user's permissions.
 
 ## Operations
 
@@ -655,7 +695,7 @@ Then exclude `.loop` from ruff, as in step 3 of [Install in a project](#install-
 ## Rules of engagement
 
 - The coder implements and the reviewer reviews. In `pr` mode the human approves and merges. In `local` mode the reviewer merges and the human accepts.
-- The reviewer's default method always runs on every branch: the `/code-review` skill at high effort on `claude`, or `codex exec review` on `codex`. The Project section only adds checks to it. The `Review summary:` note gives the number of findings that the default method returned.
+- The reviewer's default method always runs on every branch: the `/code-review` skill at high effort on `claude`, `codex exec review` on `codex`, or `freehand-review` on `freehand`. The Project section only adds checks to it. The `Review summary:` note gives the number of findings that the default method returned.
 - The reviewer checks each acceptance criterion itself. A coder's note alone is not evidence. Before the `Review summary:` note, the reviewer writes one `Acceptance evidence:` note, with one entry per criterion. Each entry is verified, trusted or not verified. A verified entry names the test, command or line that supports it. If the reviewer cannot repeat the check, a trusted entry names the coder's note that reports the result. A criterion that is not verified is a blocking finding. In `pr` mode the pull request comment carries the same list as a table, one row per criterion.
 - If the reviewer finds a blocking problem, it returns the bead to the coder once. After a second failed round, it escalates the bead to the human.
 - The human has these queues. Each queue is a `loop` state label, and `bd list --label <label>` lists it. The `loop:accept` beads are closed, so list that queue with `bd list --label loop:accept --status=closed`:
