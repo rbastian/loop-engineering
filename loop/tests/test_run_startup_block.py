@@ -159,6 +159,7 @@ def harness_label(engine: str, model: str) -> str:
         ("agy", "gemini-4-neon-high", "agy/gemini-4-neon-high"),
         ("agy", "", "agy/agy default"),
         ("fw", FW_MODEL, f"cc@fw/{FW_MODEL}"),
+        ("freehand", "claude-opus-5-5", "fh/claude-opus-5-5"),
     ],
 )
 def test_run_sh_and_watch_py_give_the_same_label(engine, model, label):

@@ -135,11 +135,14 @@ def test_the_watchdog_stops_an_fw_session_that_runs_too_long(tmp_path):
     assert not alive(claude_pid(tmp_path))
 
 
-def test_an_unknown_engine_names_all_four(tmp_path):
+def test_an_unknown_engine_names_all_five(tmp_path):
     env = setup_loop(tmp_path, "exit 0\n")
     env["LOOP_ENGINE"] = "pi"
 
     result = run_loop(tmp_path, env)
 
     assert result.returncode == 1
-    assert "LOOP_ENGINE must be claude, codex, fw or agy (got: pi)" in result.stdout
+    assert (
+        "LOOP_ENGINE must be claude, codex, fw, agy or freehand (got: pi)"
+        in result.stdout
+    )

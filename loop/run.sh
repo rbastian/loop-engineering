@@ -21,16 +21,20 @@
 #                        limit. Time while the Mac sleeps counts too.
 #   LOOP_ENGINE          Which agent CLI runs each session: claude (default),
 #                        codex, fw (Claude Code on a Fireworks model, through
-#                        the fw launcher), or agy (Antigravity CLI). Any other
-#                        value stops the loop at startup.
+#                        the fw launcher), agy (Antigravity CLI), or freehand
+#                        (Freehand CLI). Any other value stops the loop at
+#                        startup.
 #   LOOP_MODEL           Model for each session. Defaults to claude-opus-5-5 on
 #                        the claude engine; on codex and agy it has no default,
 #                        and an unset one means the CLI's default model.
 #                        fw needs it, for example deepseek-flash-latest[1m].
+#                        freehand needs it, and its prefix picks the provider:
+#                        claude-*, gpt-* or gemini-* (gemini-* also needs
+#                        GEMINI_API_KEY).
 #   LOOP_EFFORT          Optional reasoning effort for each session: low, medium
 #                        or high (unset uses the CLI's default). Passed as
-#                        --effort on claude/agy and -c model_reasoning_effort=
-#                        on codex.
+#                        --effort on claude/agy/freehand and
+#                        -c model_reasoning_effort= on codex.
 #   LOOP_OVERLAY         Project overlay appended to the prompt (default:
 #                        project.md beside PROMPT_FILE; "none" disables it).
 #                        It holds prose only.
@@ -102,6 +106,29 @@ esac
 # A scheduled wakeup keeps claude -p alive after its final result.
 CLAUDE_DISALLOWED_TOOLS=(ScheduleWakeup CronCreate)
 
+# Freehand does not infer the provider from the model name, so the model
+# prefix picks it. Sets FREEHAND_PROVIDER_ARGS, and FREEHAND_KEY_ENV to the
+# variable that must hold the API key (empty when freehand login stored the
+# credentials). Exits 1 on an unknown prefix. Call it directly, not in $(...),
+# so that the exit stops the loop.
+freehand_provider_args() {
+    FREEHAND_KEY_ENV=""
+    case "$1" in
+        claude-*) FREEHAND_PROVIDER_ARGS=(--provider anthropic) ;;
+        gpt-*) FREEHAND_PROVIDER_ARGS=(--provider openai-responses) ;;
+        gemini-*)
+            FREEHAND_PROVIDER_ARGS=(--provider openai-chat
+                --api-base https://generativelanguage.googleapis.com/v1beta/openai
+                --api-key-env GEMINI_API_KEY)
+            FREEHAND_KEY_ENV=GEMINI_API_KEY
+            ;;
+        *)
+            echo "ERROR: LOOP_ENGINE=freehand cannot choose a provider for model $1; use a claude-*, gpt-* or gemini-* model"
+            exit 1
+            ;;
+    esac
+}
+
 # The engine picks the command and the model default. Reviewing on a second
 # model family is the point of the codex engine, so it gets no default model:
 # an unset LOOP_MODEL there means whatever the ChatGPT plan runs by default.
@@ -113,8 +140,13 @@ case "$ENGINE" in
         MODEL="${LOOP_MODEL:-}"
         [ -n "$MODEL" ] || { echo "ERROR: LOOP_ENGINE=fw needs LOOP_MODEL, for example deepseek-flash-latest[1m]"; exit 1; }
         ;;
+    freehand)
+        MODEL="${LOOP_MODEL:-}"
+        [ -n "$MODEL" ] || { echo "ERROR: LOOP_ENGINE=freehand needs LOOP_MODEL, for example claude-opus-5-5"; exit 1; }
+        freehand_provider_args "$MODEL"
+        ;;
     *)
-        echo "ERROR: LOOP_ENGINE must be claude, codex, fw or agy (got: $ENGINE)"
+        echo "ERROR: LOOP_ENGINE must be claude, codex, fw, agy or freehand (got: $ENGINE)"
         exit 1
         ;;
 esac
@@ -187,6 +219,20 @@ if [ "$ENGINE" = "fw" ]; then
     if ! FW_ERROR=$(fw --model "$MODEL" --check 2>&1 >/dev/null); then
         echo "ERROR: fw --model $MODEL --check failed:"
         echo "$FW_ERROR"
+        exit 1
+    fi
+fi
+
+# Freehand reads the Anthropic and OpenAI credentials that freehand login
+# stored. Only Gemini needs a key in the environment (FREEHAND_KEY_ENV). No
+# model is called here.
+if [ "$ENGINE" = "freehand" ]; then
+    if ! command -v freehand >/dev/null 2>&1; then
+        echo "ERROR: LOOP_ENGINE=freehand needs freehand on PATH (install it with: uv tool install freehand-ai)"
+        exit 1
+    fi
+    if [ -n "$FREEHAND_KEY_ENV" ] && [ -z "${!FREEHAND_KEY_ENV:-}" ]; then
+        echo "ERROR: LOOP_ENGINE=freehand with model $MODEL needs $FREEHAND_KEY_ENV in the environment"
         exit 1
     fi
 fi
@@ -433,6 +479,7 @@ harness_label() {
     case "$1" in
         claude) harness=cc ;;
         fw) harness=cc@fw ;;
+        freehand) harness=fh ;;
         *) harness="$1" ;;
     esac
     if [ -n "$2" ]; then
@@ -670,6 +717,16 @@ while true; do
         fi
         if [ -n "${LOOP_STREAM_LOG:-}" ]; then
             AGENT_CMD+=(--output-format stream-json)
+        fi
+    elif [ "$ENGINE" = "freehand" ]; then
+        # Freehand prints one JSON event per line with --json. Without it,
+        # the summary goes to stdout and the activity to stderr.
+        AGENT_CMD=(freehand -p "$PROMPT" --model "$MODEL" "${FREEHAND_PROVIDER_ARGS[@]}")
+        if [ -n "$EFFORT" ]; then
+            AGENT_CMD+=(--effort "$EFFORT")
+        fi
+        if [ -n "${LOOP_STREAM_LOG:-}" ]; then
+            AGENT_CMD+=(--json)
         fi
     else
         if [ "$ENGINE" = "fw" ]; then

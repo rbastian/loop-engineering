@@ -360,6 +360,7 @@ class Session:
         "codex": "codex",
         "agy": "agy",
         "fw": "cc@fw",
+        "freehand": "fh",
     }
 
     @property

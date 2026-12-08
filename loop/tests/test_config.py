@@ -192,14 +192,14 @@ def test_missing_table_reports_its_required_keys(tmp_path):
 def test_coder_engine_outside_allowed_values(tmp_path):
     text = VALID.replace('engine = "claude"', 'engine = "gemini"')
     assert errors_for(tmp_path, text) == [
-        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)"
+        "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)"
     ]
 
 
 def test_reviewer_engine_outside_allowed_values(tmp_path):
     text = VALID.replace('engine = "codex"', 'engine = "gemini"')
     assert errors_for(tmp_path, text) == [
-        "loop.toml: reviewer.engine: must be claude, codex, fw or agy (got: gemini)"
+        "loop.toml: reviewer.engine: must be claude, codex, fw, agy or freehand (got: gemini)"
     ]
 
 
@@ -242,6 +242,25 @@ def test_fw_engine_needs_a_model(tmp_path, model):
     assert errors_for(tmp_path, text) == [
         "loop.toml: coder.model: must be set when engine is fw"
     ]
+
+
+@pytest.mark.parametrize("model", ['model = ""', None])
+def test_freehand_engine_needs_a_model(tmp_path, model):
+    text = VALID.replace('engine = "claude"', 'engine = "freehand"')
+    old = 'model = "claude-opus-5-5"'
+    text = text.replace(old, model) if model else text.replace(old + "\n", "")
+    assert errors_for(tmp_path, text) == [
+        "loop.toml: coder.model: must be set when engine is freehand"
+    ]
+
+
+def test_freehand_is_allowed_for_both_roles(tmp_path):
+    text = VALID.replace('engine = "claude"', 'engine = "freehand"').replace(
+        'engine = "codex"', 'engine = "freehand"'
+    )
+    loaded = config.load(write(tmp_path, text))
+    assert loaded["coder"]["engine"] == "freehand"
+    assert loaded["reviewer"]["engine"] == "freehand"
 
 
 @pytest.mark.parametrize("account", ['github_account = ""', None])
@@ -325,7 +344,7 @@ def test_one_run_reports_several_errors(tmp_path):
     assert errors_for(tmp_path, text) == [
         "loop.toml: project.primary: must be an absolute path (got: relative)",
         "loop.toml: project.human: missing required key",
-        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)",
+        "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)",
         "loop.toml: reviewer.name: must differ from coder.name (got: Ralph)",
     ]
 
@@ -338,7 +357,7 @@ def test_check_prints_all_the_errors(tmp_path):
     assert result.returncode == 1
     assert result.stderr.splitlines() == [
         "loop.toml: ship.mode: must be pr or local (got: push)",
-        "loop.toml: coder.engine: must be claude, codex, fw or agy (got: gemini)",
+        "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)",
     ]
 
 
