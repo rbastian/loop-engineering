@@ -120,6 +120,44 @@ def test_fw_is_a_required_tool_when_an_agent_uses_it(tmp_path):
     assert "fw not found" in result.stdout
 
 
+def test_freehand_engines_and_models_go_into_loop_toml(tmp_path):
+    project = tmp_path / "proj"
+    run_bootstrap(
+        tmp_path,
+        project,
+        {
+            "LOOP_CODER_ENGINE": "freehand",
+            "LOOP_CODER_MODEL": "claude-opus-5-5",
+            "LOOP_REVIEWER_ENGINE": "freehand",
+            "LOOP_REVIEWER_MODEL": "gemini-4-neon",
+        },
+        extra_stubs=("freehand",),
+    )
+    values = roles(project)
+    assert values["coder"]["engine"] == "freehand"
+    assert values["coder"]["model"] == "claude-opus-5-5"
+    assert values["reviewer"]["engine"] == "freehand"
+    assert values["reviewer"]["model"] == "gemini-4-neon"
+
+
+@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
+def test_freehand_with_an_empty_model_is_rejected(tmp_path, role):
+    project = tmp_path / "proj"
+    result = run_bootstrap(
+        tmp_path,
+        project,
+        {f"LOOP_{role}_ENGINE": "freehand"},
+        check=False,
+        extra_stubs=("freehand",),
+    )
+    assert result.returncode == 1
+    assert (
+        f"ERROR: LOOP_{role}_ENGINE=freehand needs LOOP_{role}_MODEL, "
+        "for example claude-opus-5-5"
+    ) in result.stdout
+    assert not (project / ".loop" / "project.md").exists()
+
+
 def test_a_model_with_shell_or_sed_characters_is_rejected(tmp_path):
     project = tmp_path / "proj"
     result = run_bootstrap(
@@ -140,6 +178,7 @@ def test_skill_asks_the_engine_of_each_agent():
     assert "If `fw` is on `PATH`, offer `fw`." in text
     assert "deepseek-flash-latest[1m]" in text
     assert "For a reviewer on `fw`, suggest `glm-fast-latest[1m]`." in text
+    assert "If `freehand` is on `PATH`, offer `freehand`." in text
     for var in (
         "LOOP_CODER_ENGINE",
         "LOOP_CODER_MODEL",

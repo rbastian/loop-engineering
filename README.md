@@ -6,9 +6,9 @@ loop-engineering runs a coder and a reviewer through a queue of small, specified
 
 [Beads](https://github.com/gastownhall/beads) holds the task graph, specifications and handoff history. A shell loop starts fresh agent sessions, with the role prompts directing each session to work on one bead. By default, reviewed work reaches you as a pull request to approve and merge.
 
-Both roles can run on [Claude Code](https://claude.com/claude-code) directly or through `fw` (Claude Code on a Fireworks model), on [Codex](https://github.com/openai/codex), or on the Antigravity CLI (`agy`).
+Both roles can run on [Claude Code](https://claude.com/claude-code) directly or through `fw` (Claude Code on a Fireworks model), on [Codex](https://github.com/openai/codex), on the Antigravity CLI (`agy`), or on [Freehand](https://github.com/microsoft/FreeHand) (`freehand`).
 
-An agent can also run on a Fireworks model through `fw`. See [Running an agent on Fireworks (fw)](loop/README.md#running-an-agent-on-fireworks-fw).
+An agent can also run on a Fireworks model through `fw`. See [Running an agent on Fireworks (fw)](loop/README.md#running-an-agent-on-fireworks-fw). An agent can also run on a Claude, GPT or Gemini model through `freehand`. See [Running an agent on Freehand (freehand)](loop/README.md#running-an-agent-on-freehand-freehand).
 
 ## Start here
 
@@ -34,8 +34,8 @@ The human owns the specification, initial assignment and escalations. In the def
 | Role | Runs on | Responsibility |
 | --- | --- | --- |
 | Human + interactive agent | An interactive Claude Code or Codex session | Break the specification into beads, resolve open questions and approve the task graph. |
-| Coder (Ralph by default) | Headless `claude`, `codex`, `fw` or `agy` | Implement one bead test-first, run the Phase 2 cleanup pass (`/simplify` on Claude Code) and the project checks, open or update its PR in `pr` mode, and hand it to the reviewer. |
-| Reviewer (Alice by default) | Headless `claude`, `codex`, `fw` or `agy` | Check each acceptance criterion, review the code and rerun the checks. Pass, return or escalate the bead. |
+| Coder (Ralph by default) | Headless `claude`, `codex`, `fw`, `agy` or `freehand` | Implement one bead test-first, run the Phase 2 cleanup pass (`/simplify` on Claude Code) and the project checks, open or update its PR in `pr` mode, and hand it to the reviewer. |
+| Reviewer (Alice by default) | Headless `claude`, `codex`, `fw`, `agy` or `freehand` | Check each acceptance criterion, review the code and rerun the checks. Pass, return or escalate the bead. |
 | Human | You | Assign specified work, handle reviewed PRs and settle escalations. |
 
 ```mermaid
@@ -69,7 +69,7 @@ Every project needs:
 | [uv](https://docs.astral.sh/uv/) | Python setup, project checks and the watcher. |
 | `jq` | Reading JSON in the runner and setup scripts. |
 
-The coder uses `/simplify`. A Claude Code reviewer uses `/code-review`, and a Codex reviewer uses `codex exec review`.
+The coder uses `/simplify`. A Claude Code reviewer uses `/code-review`, a Codex reviewer uses `codex exec review`, and a Freehand reviewer runs `freehand-review` from its prompt.
 
 Additional tools depend on your setup:
 
@@ -78,6 +78,7 @@ Additional tools depend on your setup:
 | [GitHub CLI](https://cli.github.com/) (`gh`), authenticated, and a GitHub `origin` remote | `pr` mode. `gh` must be logged in to the account in `GITHUB_ACCOUNT`, which must be able to open PRs. |
 | [Codex](https://github.com/openai/codex), authenticated | A Codex reviewer. Before its first headless run, open Codex in the primary checkout, trust the project and approve its hooks. |
 | `fw` launcher on `PATH`, with Fireworks configured | Either role when using a Fireworks model. Set an explicit model for each role using `fw`. |
+| `freehand` on `PATH` (`uv tool install freehand-ai`), signed in to the model's provider | Either role when using Freehand. Set an explicit model for each role using `freehand`. |
 | Telegram account and bot | Optional notifications and decision replies from your phone. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` using the [setup instructions](loop/README.md#telegram-messages), and start the [reply reader](loop/README.md#telegram-replies) to send decisions back to the agents. |
 | [herdr](https://herdr.dev/) | The setup skill's automatic terminal layout. Without it, start the loops and watchers [manually](loop/README.md#running). |
 
@@ -209,7 +210,7 @@ The [operating guide](loop/README.md) covers:
 
 ## Safety
 
-Headless sessions bypass permission prompts: Claude Code and Antigravity (`agy`) use `--dangerously-skip-permissions`, and Codex uses `--dangerously-bypass-approvals-and-sandbox`. Each agent needs its own worktree and narrowly scoped credentials.
+Headless sessions bypass permission prompts: Claude Code and Antigravity (`agy`) use `--dangerously-skip-permissions`, and Codex uses `--dangerously-bypass-approvals-and-sandbox`. Freehand has no sandbox and asks for no permission. Each agent needs its own worktree and narrowly scoped credentials.
 
 In `pr` mode, the human controls every merge. In `local` mode, the reviewer and gate are the checks before code reaches `main`. Use that mode only where you accept automated merges.
 

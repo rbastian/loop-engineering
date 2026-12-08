@@ -62,6 +62,7 @@ def run_layout(
     fw: bool = True,
     codex: bool = True,
     agy: bool = True,
+    freehand: bool = True,
     panes: list[dict] | None = None,
 ) -> tuple[subprocess.CompletedProcess, dict[str, dict[str, str]]]:
     """Run layout.sh and return the result and run.sh variables per agent.
@@ -92,7 +93,12 @@ def run_layout(
     herdr.write_text(FAKE_HERDR)
     herdr.chmod(0o755)
     (bin_dir / "jq").symlink_to(shutil.which("jq"))
-    for name, present in (("fw", fw), ("codex", codex), ("agy", agy)):
+    for name, present in (
+        ("fw", fw),
+        ("codex", codex),
+        ("agy", agy),
+        ("freehand", freehand),
+    ):
         if present:
             stub = bin_dir / name
             stub.write_text("#!/bin/sh\n")

@@ -152,10 +152,49 @@ def test_an_engine_override_is_still_checked(tmp_path):
     result, commands = run_layout(tmp_path, [], {"CODER_ENGINE": "gemini"})
     assert result.returncode == 1
     assert (
-        "CODER_ENGINE must be one of: claude codex fw agy (got: gemini)"
+        "CODER_ENGINE must be one of: claude codex fw agy freehand (got: gemini)"
         in result.stdout
     )
     assert commands == {}
+
+
+@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
+def test_freehand_gets_engine_and_model_from_loop_toml(tmp_path, role):
+    result, commands = run_layout(
+        tmp_path, [f"{role}_ENGINE=freehand", f"{role}_MODEL=gpt-6.2-sol"]
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert commands[role.lower()]["LOOP_ENGINE"] == "freehand"
+    assert commands[role.lower()]["LOOP_MODEL"] == "gpt-6.2-sol"
+
+
+@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
+def test_freehand_missing_from_path_exits_1(tmp_path, role):
+    result, commands = run_layout(
+        tmp_path,
+        [f"{role}_ENGINE=freehand", f"{role}_MODEL=claude-opus-5-5"],
+        freehand=False,
+    )
+    assert result.returncode == 1
+    assert (
+        f"ERROR: {role}_ENGINE=freehand, but freehand is not on PATH" in result.stdout
+    )
+    assert commands == {}
+
+
+@pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
+def test_freehand_with_an_empty_model_exits_1(tmp_path, role):
+    result, commands = run_layout(
+        tmp_path, [f"{role}_ENGINE=freehand", f"{role}_MODEL="]
+    )
+    assert result.returncode == 1
+    table = role.lower()
+    assert (
+        f"loop.toml: {table}.model: must be set when engine is freehand"
+        in result.stderr
+    )
+    assert commands == {}
+    assert operation_records(tmp_path) == []
 
 
 def test_summary_names_both_engines(tmp_path):

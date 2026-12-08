@@ -275,13 +275,14 @@ valid_model() {
 }
 
 # Check the engine and the model of one agent, ROLE CODER or REVIEWER. Both
-# roles can run on claude, codex, fw or agy. fw has no default model. PREFIX
+# roles can run on claude, codex, fw, agy or freehand. fw and freehand have no
+# default model. PREFIX
 # goes before the variable names in the errors: LOOP_ for bootstrap.sh, empty
 # for layout.sh. Prints the error and fails.
 # Usage: check_engine PREFIX ROLE ENGINE MODEL
 check_engine() {
     local engine_var="$1${2}_ENGINE" model_var="$1${2}_MODEL" engines
-    engines="claude codex fw agy"
+    engines="claude codex fw agy freehand"
     case " $engines " in
         *" $3 "*) ;;
         *) echo "ERROR: $engine_var must be one of: $engines (got: $3)"; return 1 ;;
@@ -292,6 +293,10 @@ check_engine() {
     fi
     if [ "$3" = fw ] && [ -z "$4" ]; then
         echo "ERROR: $engine_var=fw needs $model_var, for example deepseek-flash-latest[1m]"
+        return 1
+    fi
+    if [ "$3" = freehand ] && [ -z "$4" ]; then
+        echo "ERROR: $engine_var=freehand needs $model_var, for example claude-opus-5-5"
         return 1
     fi
 }
