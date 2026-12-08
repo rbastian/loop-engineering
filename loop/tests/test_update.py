@@ -308,6 +308,26 @@ def test_a_run_sh_of_another_project_does_not_block(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_a_shell_command_that_mentions_run_sh_does_not_block(tmp_path):
+    clone = make_clone(tmp_path)
+    project = make_project(tmp_path, clone)
+    advance_clone(clone)
+    proc = subprocess.Popen(
+        [
+            "/bin/bash",
+            "-c",
+            "trap 'kill $!; exit 0' TERM; sleep 60 & wait; : for f in run.sh watch.py",
+        ],
+        cwd=project,
+    )
+    try:
+        result = run_update(tmp_path, clone, project)
+    finally:
+        stop(proc)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "loops of this project are running" not in result.stdout
+
+
 def test_refuses_an_old_prompt_file(tmp_path):
     clone = make_clone(tmp_path)
     project = make_project(tmp_path, clone)
