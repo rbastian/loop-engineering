@@ -97,7 +97,8 @@ def test_an_invalid_loop_toml_stops_before_anything_runs(tmp_path):
     out = result.stdout + result.stderr
     assert result.returncode == 1
     assert (
-        "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)" in out
+        "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)"
+        in out
     )
     assert "loop.toml: ship.github_account: must be set in pr mode" in out
     assert STARTED not in out

@@ -142,4 +142,7 @@ def test_an_unknown_engine_names_all_five(tmp_path):
     result = run_loop(tmp_path, env)
 
     assert result.returncode == 1
-    assert "LOOP_ENGINE must be claude, codex, fw, agy or freehand (got: pi)" in result.stdout
+    assert (
+        "LOOP_ENGINE must be claude, codex, fw, agy or freehand (got: pi)"
+        in result.stdout
+    )
