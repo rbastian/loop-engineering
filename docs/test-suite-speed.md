@@ -16,12 +16,18 @@ with its own `--basetemp` and log. A slash separates observations for copies
 1 and 2, not necessarily in finish order. Times are from pytest's final
 line, not shell elapsed times, so they exclude the initial plugin download.
 Load averages are from `uptime` immediately before each invocation.
+The first serial attempt, started as an asynchronous `nohup` job, had ten
+subprocess timeouts. The foreground gate passed on the unmodified base and
+so did the foreground repeat of the serial measurement. The report uses the
+foreground repeat as the baseline and keeps the discarded attempt in the
+appendix. The parallel runner explicitly restores normal signal dispositions
+before invoking pytest, including for the two background copies of a pair.
 
 ## Baseline and worker-count sweep
 
 | Candidate | Workers | Alone or beside | Wall time (s) | Passed | Failed | Errors | Load averages (1m 5m 15m) | Remark |
 | --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Serial baseline | 1 | Alone | 448.85 | 841 | 10 | 0 | 4.06 3.56 4.02 | — |
+| Serial baseline | 1 | Alone | 278.66 | 851 | 0 | 0 | 6.53 5.06 4.46 | — |
 
 ## Appendix: Last line of each pytest run
 
@@ -32,6 +38,20 @@ is the serial timing run. Lines are copied from the captured output.
 `s1`
 
 ```text
+851 passed in 278.66s (0:04:38)
+```
+
+Diagnostic runs (not used in the comparison):
+
+Discarded serial baseline attempt
+
+```text
 10 failed, 841 passed in 448.85s (0:07:28)
+```
+
+Foreground base gate
+
+```text
+851 passed in 223.78s (0:03:43)
 ```
 
