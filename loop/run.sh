@@ -107,9 +107,12 @@ esac
 CLAUDE_DISALLOWED_TOOLS=(ScheduleWakeup CronCreate)
 
 # Freehand does not infer the provider from the model name, so the model
-# prefix picks it. Sets FREEHAND_PROVIDER_ARGS; exits 1 on an unknown prefix.
-# Call it directly, not in $(...), so that the exit stops the loop.
+# prefix picks it. Sets FREEHAND_PROVIDER_ARGS, and FREEHAND_KEY_ENV to the
+# variable that must hold the API key (empty when freehand login stored the
+# credentials). Exits 1 on an unknown prefix. Call it directly, not in $(...),
+# so that the exit stops the loop.
 freehand_provider_args() {
+    FREEHAND_KEY_ENV=""
     case "$1" in
         claude-*) FREEHAND_PROVIDER_ARGS=(--provider anthropic) ;;
         gpt-*) FREEHAND_PROVIDER_ARGS=(--provider openai-responses) ;;
@@ -117,6 +120,7 @@ freehand_provider_args() {
             FREEHAND_PROVIDER_ARGS=(--provider openai-chat
                 --api-base https://generativelanguage.googleapis.com/v1beta/openai
                 --api-key-env GEMINI_API_KEY)
+            FREEHAND_KEY_ENV=GEMINI_API_KEY
             ;;
         *)
             echo "ERROR: LOOP_ENGINE=freehand cannot choose a provider for model $1; use a claude-*, gpt-* or gemini-* model"
@@ -220,20 +224,17 @@ if [ "$ENGINE" = "fw" ]; then
 fi
 
 # Freehand reads the Anthropic and OpenAI credentials that freehand login
-# stored. Only Gemini needs a key in the environment. No model is called here.
+# stored. Only Gemini needs a key in the environment (FREEHAND_KEY_ENV). No
+# model is called here.
 if [ "$ENGINE" = "freehand" ]; then
     if ! command -v freehand >/dev/null 2>&1; then
         echo "ERROR: LOOP_ENGINE=freehand needs freehand on PATH (install it with: uv tool install freehand-ai)"
         exit 1
     fi
-    case "$MODEL" in
-        gemini-*)
-            if [ -z "${GEMINI_API_KEY:-}" ]; then
-                echo "ERROR: LOOP_ENGINE=freehand with model $MODEL needs GEMINI_API_KEY in the environment"
-                exit 1
-            fi
-            ;;
-    esac
+    if [ -n "$FREEHAND_KEY_ENV" ] && [ -z "${!FREEHAND_KEY_ENV:-}" ]; then
+        echo "ERROR: LOOP_ENGINE=freehand with model $MODEL needs $FREEHAND_KEY_ENV in the environment"
+        exit 1
+    fi
 fi
 
 KEEP_AWAKE=""
