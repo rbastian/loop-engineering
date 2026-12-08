@@ -145,3 +145,35 @@ def test_phase_0_restarts_a_parked_round_with_the_same_number():
     assert "bd set-state <id> round" in bullet and "do not run" in bullet.lower()
     # The parked bullet must come before the catch-all that starts a new round.
     assert phase0.index("- **`parked`**") < phase0.index("- **`review`, no value")
+
+
+def test_step_5_has_a_freehand_branch_before_the_catch_all():
+    text = step(5)
+    freehand = text.index("- `freehand` →")
+    assert freehand < text.index("- anything else →")
+    branch = text[freehand:].split("\n   - ")[0]
+    assert "`freehand-review`" in branch
+    assert 'git diff "$BASE"...HEAD' in branch
+    assert "subagent" in branch and "skill" in branch
+    checks = [
+        "(a) correctness",
+        "(b) the bead's design",
+        "(c) the tests",
+        "(d) the trap-list",
+        "(e) unrelated edits",
+    ]
+    positions = [branch.index(check) for check in checks]
+    assert positions == sorted(positions)
+
+
+def test_freehand_review_runs_in_this_session_and_is_the_default_method():
+    text = step(5)
+    assert (
+        "freehand-review starts no agents; finish it in this session before you decide."
+    ) in text
+    assert (
+        "On freehand, freehand-review is the default method, so it is not a review "
+        "by hand in the sense of this rule."
+    ) in text
+    rule = text[text.index("If the default method cannot run") :].split("\n\n")[0]
+    assert "freehand" in rule
