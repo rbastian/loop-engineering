@@ -198,6 +198,117 @@ loop/tests/test_run_fw.py::test_the_watchdog_stops_an_fw_session_that_runs_too_l
 E       assert (1047577.663244125 - 1047566.581058291) < 8
 ```
 
+## Candidate C: Faster serial tests
+
+The serial timing run took 334.11 s: 851 passed, 0 failed, 0 errors. Load averages: 7.91 10.42 13.76.
+
+Command: `uv run pytest -q -p no:cacheprovider --durations=0 -vv`.
+The table sums the printed setup, call and teardown rows, sorted by total.
+With `-q -vv`, pytest 9.2.0 hid 2,124 rows below 0.005 s. Each would
+print as 0.00 s at the table's precision. For each file, `Hidden rows`
+counts the omitted phases (three per test minus the number printed); the
+unrounded hidden time is less than 0.005 s times that count. The summed
+phase times need not match the run wall time, which includes work outside
+those phases, such as collection, and is not a sum of rounded values.
+
+| Test file | Tests | Setup (s) | Call (s) | Teardown (s) | Total (s) | Hidden rows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `loop/tests/test_harness_drift.py` | 28 | 0.00 | 55.03 | 0.00 | 55.03 | 59 |
+| `loop/tests/test_update.py` | 24 | 0.00 | 50.49 | 0.00 | 50.49 | 49 |
+| `loop/tests/test_layout_engines.py` | 30 | 0.00 | 21.23 | 0.00 | 21.23 | 60 |
+| `loop/tests/test_run_watchdog.py` | 22 | 0.00 | 20.00 | 0.00 | 20.00 | 44 |
+| `loop/tests/test_review_bead.py` | 17 | 0.00 | 18.90 | 0.00 | 18.90 | 40 |
+| `loop/tests/test_run_notify.py` | 15 | 0.00 | 16.59 | 0.00 | 16.59 | 31 |
+| `loop/tests/test_ignore_harness.py` | 7 | 0.00 | 15.81 | 0.00 | 15.81 | 14 |
+| `loop/tests/test_run_freehand.py` | 19 | 0.00 | 12.70 | 0.00 | 12.70 | 38 |
+| `loop/tests/test_update_migration.py` | 6 | 0.00 | 11.77 | 0.00 | 11.77 | 13 |
+| `loop/tests/test_queue.py` | 8 | 0.00 | 8.47 | 0.00 | 8.47 | 17 |
+| `loop/tests/test_run_agy.py` | 9 | 0.00 | 8.39 | 0.00 | 8.39 | 18 |
+| `loop/tests/test_run_busy_primary.py` | 9 | 0.00 | 8.25 | 0.00 | 8.25 | 18 |
+| `loop/tests/test_run_startup_block.py` | 17 | 0.00 | 8.23 | 0.00 | 8.23 | 34 |
+| `loop/tests/test_reply.py` | 56 | 0.06 | 5.88 | 2.24 | 8.18 | 86 |
+| `loop/tests/test_bootstrap_interactive.py` | 10 | 0.00 | 7.49 | 0.00 | 7.49 | 23 |
+| `loop/tests/test_bootstrap_loop_toml.py` | 4 | 0.00 | 6.15 | 0.00 | 6.15 | 8 |
+| `loop/tests/test_bootstrap_dot_loop.py` | 4 | 0.01 | 5.91 | 0.00 | 5.92 | 7 |
+| `loop/tests/test_metrics.py` | 12 | 0.00 | 5.84 | 0.00 | 5.84 | 25 |
+| `loop/tests/test_bootstrap_engines.py` | 13 | 0.00 | 5.70 | 0.00 | 5.70 | 27 |
+| `loop/tests/test_run_fw.py` | 7 | 0.00 | 5.30 | 0.00 | 5.30 | 14 |
+| `loop/tests/test_notify.py` | 99 | 0.12 | 4.03 | 1.08 | 5.23 | 243 |
+| `loop/tests/test_run_github_account.py` | 7 | 0.00 | 4.54 | 0.00 | 4.54 | 14 |
+| `loop/tests/test_bootstrap_prefix.py` | 12 | 0.00 | 4.09 | 0.00 | 4.09 | 24 |
+| `loop/tests/test_run_disallowed_tools.py` | 4 | 0.00 | 3.37 | 0.00 | 3.37 | 8 |
+| `loop/tests/test_layout_queue_panes.py` | 3 | 0.00 | 1.93 | 0.00 | 1.93 | 6 |
+| `loop/tests/test_run_loop_toml.py` | 7 | 0.00 | 1.68 | 0.00 | 1.68 | 15 |
+| `loop/tests/test_worktrees.py` | 4 | 0.00 | 1.55 | 0.00 | 1.55 | 8 |
+| `loop/tests/test_run_pause.py` | 2 | 0.00 | 1.31 | 0.00 | 1.31 | 4 |
+| `loop/tests/test_run_prefix.py` | 1 | 0.00 | 0.90 | 0.00 | 0.90 | 2 |
+| `loop/tests/test_config.py` | 71 | 0.00 | 0.69 | 0.00 | 0.69 | 209 |
+| `loop/tests/test_fw.py` | 11 | 0.00 | 0.21 | 0.00 | 0.21 | 31 |
+| `loop/tests/test_watch_tui.py` | 23 | 0.02 | 0.12 | 0.00 | 0.14 | 67 |
+| `loop/tests/test_layout_beads_pane.py` | 1 | 0.00 | 0.12 | 0.00 | 0.12 | 2 |
+| `loop/tests/test_watch.py` | 216 | 0.00 | 0.01 | 0.00 | 0.01 | 647 |
+| `loop/tests/test_acceptance_evidence.py` | 8 | 0.00 | 0.00 | 0.00 | 0.00 | 24 |
+| `loop/tests/test_bead_scope.py` | 3 | 0.00 | 0.00 | 0.00 | 0.00 | 9 |
+| `loop/tests/test_coder_self_review.py` | 4 | 0.00 | 0.00 | 0.00 | 0.00 | 12 |
+| `loop/tests/test_layout_panes.py` | 4 | 0.00 | 0.00 | 0.00 | 0.00 | 12 |
+| `loop/tests/test_layout_watchers.py` | 2 | 0.00 | 0.00 | 0.00 | 0.00 | 6 |
+| `loop/tests/test_pr_markdown.py` | 13 | 0.00 | 0.00 | 0.00 | 0.00 | 39 |
+| `loop/tests/test_queue_docs.py` | 4 | 0.00 | 0.00 | 0.00 | 0.00 | 12 |
+| `loop/tests/test_remote_allow_list.py` | 4 | 0.00 | 0.00 | 0.00 | 0.00 | 12 |
+| `loop/tests/test_reply_docs.py` | 7 | 0.00 | 0.00 | 0.00 | 0.00 | 21 |
+| `loop/tests/test_review_method.py` | 11 | 0.00 | 0.00 | 0.00 | 0.00 | 33 |
+| `loop/tests/test_routing_state.py` | 13 | 0.00 | 0.00 | 0.00 | 0.00 | 39 |
+| **Total** | 851 | 0.21 | 322.68 | 3.32 | 326.21 | 2124 |
+
+### Where serial changes might help
+
+The first five files account for 165.65 s of the 326.21 s of printed
+phase times. Much of the setup is inside the test bodies, so it appears in
+**Call**, not **Setup**. To separate helper cost from the operations under
+test, I timed 12 direct invocations of the existing helpers in scratch
+space on the same machine, without running more pytest cases or building
+new fixtures. Median times were 0.214 s for `make_clone`, 0.078 s to copy
+its committed tree (including `.git`), and 0.218 s for `make_project`.
+That suggests a saving of about 0.136 s per reused clone with an immutable
+seed and a separate writable copy for each test.
+
+| Top-five file | Printed total | Repeated work and estimated saving |
+| --- | ---: | --- |
+| `test_harness_drift.py` | 55.03 s | 25 cases create a clone; 22 also create an installed project, often through `loop_project`, which sets up the run script and local-mode config. `make_clone` copies the harness and review skill and runs Git init/add/commit/rev-parse; `make_project` initializes another repo, copies and renders the install, writes a stamp and commits it. A shared clone seed saves roughly **3.3 s** after charging this file for creating the seed once. Keep each case's divergent commits, config and `run.sh`/layout/bootstrap invocation separate. |
+| `test_update.py` | 50.49 s | 23 cases build the same clone and project skeleton (including two legacy installations), then customize the repo or start a fake loop before calling the updater. Reusing the clone seed saves roughly **3.1 s**. Leave actual updates, migrations, commits under test and process stubs in isolated scratch directories. |
+| `test_layout_engines.py` | 21.23 s | `_layout_helpers.run_layout` recreates a small project and two fake worktrees, writes path-specific TOML, provisions fake `uv` and `herdr`, links `jq`, and writes engine stubs and pane input before invoking Bash. `write_uv` alone took a median 0.00051 s. Even allowing 10 ms per case to reuse all invariant stub assets gives only **0.3 s** across 30 cases. It would not remove layout's actual Bash, config-Python or pane command work. |
+| `test_run_watchdog.py` | 20.00 s | `setup_loop` copies `run.sh` and `config.py`, writes TOML and a prompt, and installs fake `uv`, `bd`, session, sleep and date commands. The entire helper took a median 0.00365 s; eliminating all of it across 22 cases would save only about **0.08 s** at that rate. The 5.80 s clock-jump case and the 2.72 s session-timeout case exercise real waiting and signaling, which sharing files does not remove. |
+| `test_review_bead.py` | 18.90 s | Six update/drift cases recreate a clone and project through `make_clone`/`make_project` or `loop_project`; a shared clone seed saves about **0.8 s**. Five other cases create CLI stubs and bootstrap a fresh project to check model-specific output. Sharing stub text would not remove those bootstraps or the update and drift checks. |
+
+Caching the clone seed in those three files could save **about 7 s**
+(53 avoided fresh clones at about 0.136 s net each). A project seed also
+has some potential: a raw project copy took 0.074 s median versus 0.218 s
+fresh, about 7 s across 51 projects *before* rebinding the stamp and TOML
+paths, accounting for the legacy layout, and updating the Git index or
+commit as needed. If half of that gross difference survives, it adds
+about 4 s. Budget **roughly 7–11 s** for clone and project reuse in these
+files, not the full 165.65 s: the shell commands and scenario-specific
+state remain. These are estimates, not measured end-to-end savings.
+
+## Recommendation
+
+Use **candidate A with four workers**: set `addopts = "-n 4"` in this
+repository in the follow-up, keeping xdist's default test-level
+distribution. Both A and B at four workers passed their initial solo run,
+both beside copies and all three stability runs. B was 8.17 s faster in
+the initial solo sweep, but A had a lower stability median (115.39 s vs.
+137.96 s) and the faster observed pair (140.74 s vs. 233.29 s for the slower
+copy). The pairs started at different loads (1-minute averages 9.40 and
+11.35), so the 92.55 s difference is not a controlled estimate of the
+scheduler effect. A's three additional solo runs took 110.96–143.18 s,
+versus 278.66 s for the serial baseline. Four workers also avoid the
+failures seen in the `auto` pairs on this ten-core machine.
+
+Do **not** open a separate candidate C bead for gate speed now. The largest
+identified reuse is worth about 7–11 s serial in the five costliest files,
+with fixture changes that must preserve Git history and process isolation.
+That is small beside the observed parallel improvement.
+
 ## Appendix: Last line of each pytest run
 
 Run IDs are in table order. S1 is the baseline; S2 is alone; S3 is beside
@@ -390,15 +501,21 @@ is the serial timing run. Lines are copied from the captured output.
 851 passed in 138.50s (0:02:18)
 ```
 
+`s5`
+
+```text
+======================= 851 passed in 334.11s (0:05:34) ========================
+```
+
 Diagnostic runs (not used in the comparison):
 
-Discarded serial baseline attempt
+Discarded serial baseline attempt (load averages: 4.06 3.56 4.02)
 
 ```text
 10 failed, 841 passed in 448.85s (0:07:28)
 ```
 
-Foreground base gate
+Foreground base gate (load averages: 4.88 4.11 4.05)
 
 ```text
 851 passed in 223.78s (0:03:43)
