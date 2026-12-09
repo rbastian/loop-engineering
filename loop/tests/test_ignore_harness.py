@@ -87,7 +87,9 @@ def test_after_update_git_status_tracks_only_project_md(tmp_path):
     ignored = git(
         project, "status", "--porcelain", "--ignored", "--", ".loop"
     ).splitlines()
-    expected = {f"!! .loop/{f}" for f in IGNORED}
+    # Git folds the ignored package files into one line for their folder.
+    expected = {f"!! .loop/{f}" for f in IGNORED if "/" not in f}
+    expected.add("!! .loop/watcher/")
     assert set(ignored) == expected
 
 
