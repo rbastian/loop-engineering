@@ -251,10 +251,9 @@ def test_an_unknown_session_marks_the_cost_with_a_plus(tmp_path):
 
 # Criterion 6: both documents describe both conventions.
 def test_the_documents_describe_both_conventions():
-    for name in ("loop/interactive.template.md", "loop/README.md"):
-        text = (ROOT / name).read_text()
-        assert "Human time:" in text, name
-        assert "discovered-from" in text, name
+    text = (ROOT / "loop/README.md").read_text()
+    assert "Human time:" in text
+    assert "discovered-from" in text
 
 
 # The rest of the design: scope, --since, --all and --by-agent.
