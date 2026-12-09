@@ -318,6 +318,8 @@ echo "==> update .loop/ from $LOOP_HOME"
 # Git ignores the installed files, so the diff of each one comes from a copy.
 mkdir "$TMP/old"
 for f in $FILES; do
+    # A listed name may hold one folder, such as watcher/classify.py.
+    mkdir -p "$(dirname "$DIR/$f")" "$(dirname "$TMP/old/$f")"
     if [ -f "$DIR/$f" ]; then cp "$DIR/$f" "$TMP/old/$f"; fi
     cp "$HARNESS/$f" "$DIR/$f"
     case "$f" in *.sh | *.py) chmod +x "$DIR/$f" ;; esac

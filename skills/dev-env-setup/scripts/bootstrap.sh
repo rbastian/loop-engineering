@@ -270,6 +270,7 @@ for f in $FILES; do
         echo ".loop/$f exists; keeping it"
         KEPT=1
     else
+        mkdir -p "$(dirname ".loop/$f")"
         cp "$HARNESS/$f" ".loop/$f"
         echo "copied .loop/$f"
     fi

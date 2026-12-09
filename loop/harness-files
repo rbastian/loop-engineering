@@ -13,3 +13,6 @@ CODER.md
 REVIEWER.md
 harness-files
 config.py
+watcher/__init__.py
+watcher/classify.py
+watcher/pricing.py

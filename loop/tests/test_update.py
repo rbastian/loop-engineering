@@ -5,12 +5,16 @@ copy of loop/) and a scratch project with an install in .loop/ or ralph/. The
 scripts run under /bin/bash, which is bash 3.2 on macOS.
 """
 
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from _loop_toml import write_loop_toml, write_uv
 from test_bootstrap_interactive import BEGIN, END
+from test_watch_golden import ARGS as GOLDEN_ARGS
+from test_watch_golden import FIXTURES
 
 ROOT = Path(__file__).parents[2]
 UPDATE = ROOT / "skills/dev-env-setup/scripts/update.sh"
@@ -70,6 +74,7 @@ def make_clone(tmp_path: Path) -> Path:
     clone = (tmp_path / "loop-engineering").resolve()
     (clone / "loop").mkdir(parents=True)
     for f in CLONE_FILES:
+        (clone / "loop" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "loop" / f, clone / "loop" / f)
     shutil.copytree(ROOT / "skills/review-bead", clone / "skills/review-bead")
     git(clone, "init", "-q", "-b", "main")
@@ -118,6 +123,7 @@ def make_project(tmp_path: Path, clone: Path, install: str = ".loop") -> Path:
     harness = project / install
     harness.mkdir()
     for f in FILES:
+        (harness / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(clone / "loop" / f, harness / f)
     (harness / "project.md").write_text(project_md(clone))
     write_loop_toml(harness / "loop.toml", loop_toml_values(project))
@@ -565,6 +571,9 @@ def test_the_list_names_every_harness_file_and_itself():
             "REVIEWER.md",
             "harness-files",
             "config.py",
+            "watcher/__init__.py",
+            "watcher/classify.py",
+            "watcher/pricing.py",
         ]
     )
 
@@ -582,6 +591,49 @@ def test_installs_a_listed_file_that_dot_loop_lacks(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert_installed(clone, project, FILES)
     assert "copied " + " ".join(FILES) in result.stdout
+
+
+def test_update_installs_the_watcher_package_and_the_watcher_runs(tmp_path):
+    """An install from before lpe-4fx.2 has no .loop/watcher/. After update.sh,
+    the installed watch.py imports the installed package: the interpreter runs
+    with -E -s and without pytest's pythonpath, so loop/watcher/ is not on
+    sys.path."""
+    clone = make_clone(tmp_path)
+    project = make_project(tmp_path, clone)
+    shutil.rmtree(project / ".loop/watcher")
+    commit_all(project, "an install from before the watcher package")
+
+    result = run_update(tmp_path, clone, project)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert_installed(clone, project, [f for f in FILES if f.startswith("watcher/")])
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    replay = subprocess.run(
+        [
+            sys.executable,
+            "-E",
+            "-s",
+            str(project / ".loop/watch.py"),
+            "--file",
+            "loop/tests/fixtures/watch/claude.jsonl",
+            "--replay",
+            *GOLDEN_ARGS,
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "TZ": "UTC",
+            "NO_COLOR": "1",
+            "COLUMNS": "120",
+            "LOOP_LOG_DIR": str(log_dir),
+            "PATH": f"{FIXTURES / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        },
+        capture_output=True,
+        check=False,
+    )
+    assert replay.returncode == 0, replay.stderr.decode()
+    assert replay.stdout == (FIXTURES / "claude.replay.txt").read_bytes()
 
 
 def test_refreshes_a_listed_file_that_changed_in_the_clone(tmp_path):
