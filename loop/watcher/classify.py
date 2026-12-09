@@ -92,6 +92,12 @@ CHANGE_TOOLS = {
 }
 AGY_EXIT_RE = re.compile(r"Command exited with code (\d+)\.")
 
+# A skill call, and Codex's `codex exec review`, are the protocol's own steps:
+# the default review method and the /simplify pass (--tui only). Styled by
+# where the line comes from, not by its label, so /simplify keeps REVIEW.
+# Bold rather than italic, because italic marks the agent's own words.
+SKILL_STYLE = "bold #af87ff"
+
 
 def _classify_file(name: str, path: str, cwd: str) -> tuple[str, str, str]:
     root = cwd.rstrip("/") + "/"
