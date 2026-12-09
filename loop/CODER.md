@@ -101,7 +101,7 @@ bd list --assignee="$CODER" --status=in_progress
 
 ### Phase 2 — Clean
 
-8. Run the project's format commands, then the gate, and fix anything they flag (both are in the Project section). If a failure may not come from your change, follow "Gate fails on `$BASE`" below. Then clean and review your diff using the method for your engine (`run.sh` exports it as `$LOOP_ENGINE`):
+8. Run the project's format commands. Then run every check of the gate except the full test suite, for example the format check, the lint and the syntax checks. Then run the tests that your change touches: the test files that you added or changed, and the test files that cover the source files that you changed. Find them by file name and by a search for the names that you changed. If no test touches your change, run the checks only. Fix anything that they flag (the format commands and the gate are in the Project section). Do not run the full test suite here: step 12 runs the full gate. If a failure may not come from your change, follow "Gate fails on $BASE" below. Then clean and review your diff using the method for your engine (`run.sh` exports it as `$LOOP_ENGINE`):
    - `claude` or `fw` → run `/simplify` to review the code. Wait in this session until every agent that `/simplify` starts returns. Do not schedule a later turn with `ScheduleWakeup`, `CronCreate` or `/loop`.
    - `codex`, `agy` or `freehand` → review `git diff "$BASE"...HEAD` and your changed files for reuse, clarity, dead code and scope discipline, fixing anything that belongs in the bead without touching unrelated lines. Do not schedule a later turn with `schedule`, `ScheduleWakeup`, `CronCreate` or `/loop`.
 
@@ -188,7 +188,7 @@ bd list --assignee="$CODER" --status=in_progress
 
 ### Gate fails on `$BASE` (broken main)
 
-When the gate fails (step 8 or step 12) and the failures may not come from your change, `$BASE` itself may be broken. Do not park the bead. A broken main blocks every bead, so block the bead on one bug bead that `$HUMAN` fixes.
+When a check or a test fails at step 8, or the gate fails at step 12, and the failures may not come from your change, `$BASE` itself may be broken. Do not park the bead. A broken main blocks every bead, so block the bead on one bug bead that `$HUMAN` fixes.
 
 1. **Detect.** Commit your work as a step 7 checkpoint. Do not stash: the stash stack is shared with other worktrees. In `pr` mode, run `git fetch origin`. Then run the gate on `$BASE` in your own worktree, and return to your branch:
    ```bash

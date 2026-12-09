@@ -37,3 +37,27 @@ def test_the_checklist_names_freehand():
 def test_the_declined_findings_label_is_unchanged():
     assert 'bd note <id> "Declined /simplify findings: ..."' in CODER
     assert "`Declined /simplify findings:`" in REVIEWER
+
+
+def test_step_8_runs_the_checks_and_the_touched_tests():
+    assert "every check of the gate except the full test suite" in step(8)
+    assert "the tests that your change touches" in step(8)
+
+
+def test_step_8_does_not_run_the_full_suite():
+    assert "Do not run the full test suite here: step 12 runs the full gate." in step(8)
+    assert "then the gate" not in step(8)
+
+
+def test_step_12_still_runs_the_full_gate():
+    assert (
+        "Run the full gate (Project section) one final time, "
+        "on the exact code you are about to hand over."
+    ) in CODER
+
+
+def test_broken_main_names_the_step_8_checks():
+    assert (
+        "When a check or a test fails at step 8, or the gate fails at step 12," in CODER
+    )
+    assert "(step 8 or step 12)" not in CODER
