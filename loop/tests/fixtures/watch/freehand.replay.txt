@@ -1,0 +1,18 @@
+                    ── session ──    fh/claude-opus-5-5
+──────────────────────────────────────────────────────────────────────────
+ Ralph · lpe-abc · Golden fixture bead
+ session freehand.jsonl · started 07:00:00 · fh/claude-opus-5-5
+──────────────────────────────────────────────────────────────────────────
+          PHASE 1   find work        bd ready --assignee=Ralph
+          PHASE 1   claim + branch   bd update lpe-abc --claim && git checkout -b feat/retry-upload-abc origin/main
+                    READ             src/upload.py:1
+                    retry            rate limited, waiting 5s (attempt 2)
+                    READ             tests/test_upload.py
+                    shell            sed -i '' 's/ send(blob)/ return retry(send, blob)/' src/upload.py
+          PHASE 2   run tests        uv run pytest -q tests/test_upload.py
+          PHASE 1   checkpoint       git add src/upload.py tests/test_upload.py && git commit -m "wip: retry a failed upload [lpe-abc
+                    says             Checkpoint committed; the retry helper comes next.
+──────────────────────────────────────────────────────────────────────────
+ lpe-abc · ? · 7 turns · 7 tools · 4.1k out · 0.0k think · 210k in (160k cached) · ? ctx · session $1.88 est. · watcher $1.88 est. over 1 sessions
+ last: PHASE 1 checkpoint
+──────────────────────────────────────────────────────────────────────────

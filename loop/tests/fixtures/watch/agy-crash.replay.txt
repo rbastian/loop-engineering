@@ -1,0 +1,7 @@
+──────────────────────────────────────────────────────────────────────────
+ Ralph · lpe-abc · Golden fixture bead
+ session agy-crash.jsonl · started 09:00:00 · agy/gemini-4-hydrogen
+──────────────────────────────────────────────────────────────────────────
+                    ── session ──    agy/gemini-4-hydrogen
+          PHASE 1   claim + branch   bd update lpe-abc --claim
+                    read code        src/parser.py

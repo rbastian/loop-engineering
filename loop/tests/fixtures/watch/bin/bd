@@ -1,0 +1,3 @@
+#!/bin/sh
+# The bd of the golden replay tests: every bead has the same title.
+echo '○ lpe-abc · Golden fixture bead   [P2 · OPEN]'

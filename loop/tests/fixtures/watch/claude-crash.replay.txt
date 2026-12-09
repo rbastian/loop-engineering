@@ -1,0 +1,11 @@
+──────────────────────────────────────────────────────────────────────────
+ Ralph · lpe-abc · Golden fixture bead
+ session claude-crash.jsonl · started 11:00:00 · cc/claude-opus-5-5
+──────────────────────────────────────────────────────────────────────────
+11:00:01            ── session ──    cc/claude-opus-5-5
+11:00:10  PHASE 1   claim + branch   bd update lpe-abc --claim
+11:00:40            read code        src/config.py
+──────────────────────────────────────────────────────────────────────────
+ lpe-abc · 0m41s · 2 turns · 2 tools · 0.1k out · 0.0k think · 15k ctx · session cost at end · watcher $0.00 est. over 0 sessions
+ last: PHASE 1 claim + branch
+──────────────────────────────────────────────────────────────────────────

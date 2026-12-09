@@ -1,0 +1,7 @@
+{"type":"loop.session","engine":"freehand","model":"claude-opus-5-5","started":"2026-12-05T08:00:00Z"}
+{"type":"session","schema":1,"id":"fh-golden-crash","path":"/tmp/fh-golden-crash","version":"0.4","resumed":false}
+{"type":"model_call","turn":1}
+{"type":"tool_start","name":"bash","args":{"command":"bd update lpe-abc --claim","description":"Claim the bead","timeout_s":120}}
+{"type":"tool_end","name":"bash","result":"✓ Updated issue: lpe-abc\n[exit 0, 0.4s]"}
+{"type":"text","delta":"Claimed; reading "}
+{"type":"text","delta":"the upload module."}
