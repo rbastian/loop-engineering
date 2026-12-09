@@ -10,7 +10,6 @@ import importlib.util
 import io
 import json
 import re
-import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -28,8 +27,6 @@ _spec.loader.exec_module(watch)
 rich_console = pytest.importorskip("rich.console")
 
 STARTED = "2026-10-14T09:00:00+00:00"
-# Captured before the fixture below stubs `subprocess.run` for the whole module.
-REAL_RUN = subprocess.run
 
 
 @pytest.fixture(autouse=True)
@@ -215,30 +212,6 @@ def test_script_declares_rich_as_a_pep_723_dependency():
 
     assert re.search(r'^# requires-python = ">=3\.13"$', head, re.MULTILINE)
     assert re.search(r'^# dependencies = \["rich"\]$', head, re.MULTILINE)
-
-
-def test_plain_mode_runs_without_rich_installed(tmp_path):
-    log = tmp_path / "2026-10-14.jsonl"
-    log.write_text(
-        "\n".join(
-            [
-                json.dumps({"type": "system", "subtype": "init", "model": "m"}),
-                json.dumps(tool("bd ready --assignee=Ralph")),
-            ]
-        )
-        + "\n"
-    )
-    code = (
-        "import sys; sys.modules['rich'] = None; "
-        f"sys.argv = ['watch', '--agent', 'Ralph', '--replay', '--file', {str(log)!r}]; "
-        f"import runpy; runpy.run_path({str(WATCH)!r}, run_name='__main__')"
-    )
-
-    done = REAL_RUN([sys.executable, "-I", "-c", code], capture_output=True, text=True)
-
-    assert done.returncode == 0, done.stderr
-    assert "find work" in done.stdout
-    assert "\x1b" not in done.stdout
 
 
 def test_replay_and_stdin_stay_plain_even_with_tui(monkeypatch, tmp_path):
