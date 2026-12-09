@@ -1,0 +1,1 @@
+{"bead": "lpe-abc", "agent": "Ralph", "engine": "fw", "model": "accounts/fireworks/models/glm-5p3", "label": "cc@fw/accounts/fireworks/models/glm-5p3", "cost": null, "prices_of": null, "elapsed": "0m50s", "turns": 2, "tools": 2, "output": 115, "thinking": 0, "context": 9200, "cached": 0, "inputs": null, "closed": false, "note": null}

@@ -1,0 +1,6 @@
+{"type":"loop.session","engine":"claude","model":"claude-opus-5-5","started":"2026-12-01T11:00:00Z"}
+{"type":"system","subtype":"init","timestamp":"2026-12-01T11:00:01Z","session_id":"golden-claude-crash","cwd":"/work/proj-ralph","model":"claude-opus-5-5","tools":["Bash","Read","Edit","Write"]}
+{"type":"assistant","timestamp":"2026-12-01T11:00:10Z","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_11","name":"Bash","input":{"command":"bd update lpe-abc --claim","description":"Claim the bead"}}],"usage":{"input_tokens":4,"cache_read_input_tokens":12000,"cache_creation_input_tokens":3000,"output_tokens":50}}}
+{"type":"user","timestamp":"2026-12-01T11:00:11Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_11","content":"✓ Updated issue: lpe-abc","is_error":false}]}}
+{"type":"assistant","timestamp":"2026-12-01T11:00:40Z","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_12","name":"Read","input":{"file_path":"/work/proj-ralph/src/config.py"}}],"usage":{"input_tokens":4,"cache_read_input_tokens":15000,"cache_creation_input_tokens":300,"output_tokens":40}}}
+{"type":"user","timestamp":"2026-12-01T11:00:41Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_12","content":"1\tdef load(path):\n2\t    return {}","is_error":false}]}}
