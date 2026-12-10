@@ -52,6 +52,7 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     FILE_VERBS,
     PATH_RE,
     RANGE_RE,
+    SKILL_STYLE,
     _read_detail,
     _targets,
     classify_command,
@@ -754,11 +755,6 @@ LINE_STYLES = {
     "thinking": "italic #ffbf00",
 }
 
-# A skill call, and Codex's `codex exec review`, are the protocol's own steps:
-# the default review method and the /simplify pass (--tui only). Styled by
-# where the line comes from, not by its label, so /simplify keeps REVIEW.
-# Bold rather than italic, because italic marks the agent's own words.
-SKILL_STYLE = "bold #af87ff"
 CODEX_REVIEW_RE = re.compile(r"\bcodex exec review\b")
 
 
