@@ -208,7 +208,11 @@ def test_a_claude_result_with_no_cost_is_closed_with_cost_none():
     assert reporter.feed({"type": "result"})[-1] == Closed(None, "reported", None)
 
 
-@pytest.mark.parametrize("cost", [-1, "1.5", True, None, float("nan")])
+@pytest.mark.parametrize(
+    "cost",
+    [-1, "1.5", True, None, float("nan"), float("inf"), 10**400],
+    ids=["negative", "string", "bool", "none", "nan", "inf", "huge int"],
+)
 def test_a_bad_reported_cost_is_none(cost):
     reporter = ClaudeReporter("claude")
     closed = reporter.feed({"type": "result", "total_cost_usd": cost})[-1]
@@ -449,6 +453,28 @@ def test_a_negative_estimate_is_no_cost():
     reporter = ClaudeReporter("fw", estimate=lambda *a, **k: (-1.0, "2026-01-01"))
     closed = reporter.feed({"type": "result", "modelUsage": {"m": {}}})[-1]
     assert (closed.cost, closed.cost_kind) == (None, "unknown")
+
+
+@pytest.mark.parametrize("utilization", [10**400, 1e308], ids=["huge int", "1e308"])
+def test_an_overflowing_utilization_counts_as_absent(utilization):
+    reporter = ClaudeReporter("claude")
+    event = {
+        "type": "rate_limit_event",
+        "rate_limit_info": {
+            "status": "allowed",
+            "unifiedWindows": {"five_hour": {"utilization": utilization}},
+        },
+    }
+    assert reporter.feed(event) == [Notice("rate limit", "allowed — five_hour 0%")]
+
+
+def test_an_overflowing_token_count_costs_unknown():
+    reporter = ClaudeReporter("fw", estimate=fake_estimate)
+    model = "deepseek-flash-latest"
+    result = {"type": "result", "modelUsage": {model: {"outputTokens": 10**400}}}
+    events = reporter.feed(result)
+    assert_sound(events)
+    assert (events[-1].cost, events[-1].cost_kind) == (None, "unknown")
 
 
 def test_the_claude_reporter_imports_neither_watch_nor_rich():

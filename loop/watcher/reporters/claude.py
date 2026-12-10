@@ -44,9 +44,20 @@ def _count(value) -> int:
 
 
 def _number(value) -> float | None:
-    """A finite non-negative number, or None."""
-    number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    return float(value) if number and math.isfinite(value) and value >= 0 else None
+    """A finite non-negative number, or None, also for an int too big for a float."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def _percent(value) -> int:
+    """A utilization fraction as a whole percent, or 0 when it is absent."""
+    percent = (_number(value) or 0) * 100
+    return round(percent) if math.isfinite(percent) else 0
 
 
 def _text(value) -> str:
@@ -169,7 +180,7 @@ class ClaudeReporter:
         info = _dict(event.get("rate_limit_info"))
         windows = _dict(info.get("unifiedWindows"))
         used = ", ".join(
-            f"{name} {round((_number(_dict(window).get('utilization')) or 0) * 100)}%"
+            f"{name} {_percent(_dict(window).get('utilization'))}%"
             for name, window in windows.items()
         )
         status = info.get("status")
@@ -204,17 +215,21 @@ class ClaudeReporter:
         unknown = Closed(None, "unknown", None, stamp)
         if self.estimate is None or not usage:
             return unknown
-        priced = [
-            self.estimate(
-                provider,
-                model,
-                inputs=_count(tokens.get("inputTokens")),
-                cached=_count(tokens.get("cacheReadInputTokens")),
-                written=_count(tokens.get("cacheCreationInputTokens")),
-                output=_count(tokens.get("outputTokens")),
-            )
-            for model, tokens in usage.items()
-        ]
+        try:
+            priced = [
+                self.estimate(
+                    provider,
+                    model,
+                    inputs=_count(tokens.get("inputTokens")),
+                    cached=_count(tokens.get("cacheReadInputTokens")),
+                    written=_count(tokens.get("cacheCreationInputTokens")),
+                    output=_count(tokens.get("outputTokens")),
+                )
+                for model, tokens in usage.items()
+            ]
+        except OverflowError:
+            # A token count too big for a float has no price.
+            return unknown
         if None in priced:
             return unknown
         cost = _number(sum(dollars for dollars, _ in priced))
