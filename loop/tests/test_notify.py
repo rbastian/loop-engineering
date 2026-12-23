@@ -191,7 +191,7 @@ def test_each_listed_state_change_sends_one_message(state, word):
     assert word in texts[0]
 
 
-@pytest.mark.parametrize("state", ["accept", "rebase", "rebased", None])
+@pytest.mark.parametrize("state", ["accept", "rebase", "rebased", "reviewing", None])
 def test_unlisted_states_send_nothing(state):
     assert changes([bead("lpe-c1", "coding")], [bead("lpe-c1", state)]) == []
 

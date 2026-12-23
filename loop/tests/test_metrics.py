@@ -175,6 +175,25 @@ def test_json_reports_human_time_lead_time_returns_escapes_and_cost(tmp_path):
     assert row["lead_time_estimated"] is False
 
 
+# lpe-1j7: a restarted round, the reviewing state and an escalation on a sound
+# departure are not review returns, and only the coding event starts the clock.
+def test_reviewing_and_a_restarted_round_are_not_returns(tmp_path):
+    notes = (
+        "Review round 1 started: feat/x @ abc1234\n"
+        "Review round 1 restarted: feat/x @ abc1234\n"
+        "Escalated to Rob after review round 1: decision needed on departure "
+        "from the design: a reason\n"
+        "PR opened: #7 https://example.test/pull/7\n"
+    )
+    reviewing = event("lpe-a.2", "lpe-a", "2026-01-01T10:30:00Z")
+    reviewing["title"] = "State change: loop → reviewing"
+    data = run_json(tmp_path, merged_bead(notes, reviewing), pr_result=MERGED_AT)
+
+    row = data["beads"][0]
+    assert row["review_returns"] == 0
+    assert row["lead_time_minutes"] == 90
+
+
 # Criterion 2: no Human time note is null, not zero.
 def test_a_bead_without_human_time_is_null(tmp_path):
     notes = "PR opened: #7 https://example.test/pull/7\n"

@@ -47,6 +47,7 @@ def test_the_table_has_every_state_of_the_design():
         "coding",
         "review",
         "rebased",
+        "reviewing",
         "returned",
         "rebase",
         "merge-wait",
@@ -75,7 +76,10 @@ def test_the_coder_and_the_reviewer_each_set_their_own_values():
     coder = set(SET_LOOP.findall(CODER))
     reviewer = set(SET_LOOP.findall(REVIEWER))
     assert {"coding", "review", "rebased", "parked", "blocked"} <= coder
+    # The one recovery exception: a branch that Phase 0 finds already merged.
+    assert {"done", "accept"} <= coder
     assert {
+        "reviewing",
         "returned",
         "rebase",
         "merge-wait",
