@@ -10,6 +10,7 @@
 
 import re
 
+from test_pr_markdown import in_order
 from test_review_method import LOOP_README, REVIEWER, TEMPLATE, fenced, section, step
 from test_routing_state import CODER, DOCS
 
@@ -20,7 +21,7 @@ CODER_STEP_14 = CODER.split("14. **Hand the bead to the reviewer.**")[1].split(
     "\n15. "
 )[0]
 DOD = section(CODER, "Definition of Done")
-BLOCKING = REVIEWER.split("**Blocking**")[1].split("**Everything else")[0]
+BLOCKING_RULES = REVIEWER.split("**Blocking**")[1].split("### Phase 2")[0]
 SOUND_DEPARTURE = "Sound departure in `local` mode → escalate to the human"
 
 NO_TEST_RULE = (
@@ -70,7 +71,6 @@ def test_phase_0_runs_a_reviewing_bead_in_the_same_round():
 
 
 def test_every_state_table_lists_reviewing():
-    assert "| `loop=reviewing` |" in REVIEWER
     assert "`$REVIEWER` | `in_progress` |" in table_row(REVIEWER, "loop=reviewing")
     assert "`reviewing`" in CODER.split("The reviewer sets the other values")[1]
     assert "| reviewer | `in_progress` |" in table_row(LOOP_README, "reviewing")
@@ -92,14 +92,10 @@ def test_the_coder_writes_an_acceptance_note_the_reviewer_cannot_repeat():
 
 # Defect 3: the Project section decides where a test is required.
 def test_the_no_test_rule_is_in_both_prompts_in_the_same_words():
+    # In REVIEWER.md the rule sits by the blocking list.
     assert NO_TEST_RULE in DOD
-    assert NO_TEST_RULE in REVIEWER
+    assert NO_TEST_RULE in BLOCKING_RULES
     assert "(when applicable)" not in DOD
-
-
-def test_the_no_test_rule_sits_by_the_blocking_list():
-    after = REVIEWER.split("**Blocking**")[1].split("### Phase 2")[0]
-    assert NO_TEST_RULE in after
 
 
 def test_the_template_asks_for_the_files_that_no_test_covers():
@@ -150,8 +146,7 @@ def test_an_already_merged_branch_finishes_the_bookkeeping():
     ]
     pr_text, local_text = text.split("- `local` mode:")
     for block, commands in ((pr_text, pr), (local_text, local)):
-        positions = [block.find(line) for line in commands]
-        assert -1 not in positions and positions == sorted(positions), commands
+        assert in_order(block, commands), commands
         assert "git branch -D <branch>" in block
 
 
@@ -180,8 +175,7 @@ def test_the_reviewer_reads_the_note_and_judges_it():
 
 
 def test_the_blocking_rules_give_the_three_departure_cases():
-    rules = REVIEWER.split("**Blocking**")[1].split("### Phase 2")[0]
-    departures = rules.split("**Departures from the design.**")[1]
+    departures = BLOCKING_RULES.split("**Departures from the design.**")[1]
     assert "no `Note for $REVIEWER:`" in departures
     assert "unsound" in departures
     assert "`pr` mode" in departures and "`local` mode" in departures
@@ -190,15 +184,13 @@ def test_the_blocking_rules_give_the_three_departure_cases():
 
 
 def test_the_pr_pass_comment_names_a_departure_before_checked():
-    commands = fenced(
-        section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
-    )
+    pass_text = section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
+    commands = fenced(pass_text)
     body = commands[commands.index("gh pr comment") :]
     summary = body.index("<method>: <k> findings (<b> blocking)")
     departures = body.index("### Departures from the design")
     checked = body.index("### Checked")
     assert summary < departures < checked
-    pass_text = section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
     assert "Review summary: Departure from the design:" in pass_text
 
 
@@ -214,8 +206,7 @@ def test_a_sound_departure_in_local_mode_escalates_without_a_bounce():
         "bd set-state <id> loop=escalated",
         'bd update <id> --assignee="$HUMAN"',
     ]
-    positions = [commands.find(line) for line in expected]
-    assert -1 not in positions and positions == sorted(positions)
+    assert in_order(commands, expected)
     assert "Review round <n> failed:" not in commands
     assert "bd set-state <id> round" not in commands
     assert "metrics.py" in text

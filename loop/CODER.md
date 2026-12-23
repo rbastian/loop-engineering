@@ -80,13 +80,13 @@ bd list --assignee="$CODER" --status=in_progress
     bd update <id> --assignee="$HUMAN"
     git checkout loop
     ```
-    The bead stays `in_progress`, and the branch stays in place. Otherwise run the gate again (step 12). If you resolved conflicts, write `bd note <id> "Rebase conflicts resolved: <files>"`. Then hand the bead back at step 13. In `pr` mode, step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`, also when you resolved conflicts. A rebase is not a review round.
+    The bead stays `in_progress`, and the branch stays in place. Otherwise run the gate again (step 12). If you resolved conflicts, write `bd note <id> "Rebase conflicts resolved: <files>"`. Then hand the bead back at step 13. In `pr` mode, step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`. A rebase is not a review round.
   - **`parked`** or **`escalated`** → `$HUMAN` resumed the bead and gave it back to you. Read the newest note from `$HUMAN` and do what it says. Run `bd set-state <id> loop=coding --reason "Resumed by $HUMAN"`. From `escalated` only, also run `bd set-state <id> round=0 --reason "Resumed by $HUMAN after escalation"`, so that the next review is round 1 again. Then continue with the git checks below.
   - **`coding`, no value, or any other value** → continue with the git checks below.
 
   The git checks, in this order:
   - **Your worktree is on a `feat/` branch** (you crashed mid-bead) → that is the bead. Commit the crash-recovery checkpoint and continue from the matching phase below.
-  - **Branch already merged** → the bead landed already. Finish its bookkeeping, delete the local branch, and EXIT. This is the one recovery case where you set `done` or `accept`.
+  - **Branch already merged** → the bead landed already. Finish its bookkeeping, delete the local branch, and EXIT.
     - `pr` mode: `gh pr view <branch> --json state,number` prints state `MERGED`:
       ```bash
       bd note <id> "Closed: PR #<number> already merged"
