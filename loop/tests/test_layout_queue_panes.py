@@ -1,5 +1,7 @@
 """layout.sh opens one queue pane above each agent's loop pane (lpe-4h9.3)."""
 
+import shlex
+
 from _layout_helpers import LAYOUT, operation_records, run_layout
 
 
@@ -20,23 +22,26 @@ def test_queue_panes_sit_above_the_loops_and_start_first(tmp_path):
 
     queue = LAYOUT.parent / "queue.sh"
     agent_runs = [
-        record
+        [record[1], shlex.split(record[2])]
         for record in records
         if record[0] == "run"
         and ("queue.sh" in record[2] or "/.loop/run.sh" in record[2])
     ]
+    # The words that each command parsed to before lpe-g81 quoted the values.
     assert agent_runs == [
-        ["run", "p2", f"'{queue}' --watch Bob"],
-        ["run", "p3", f"'{queue}' --watch Carol"],
+        ["p2", [str(queue), "--watch", "Bob"]],
+        ["p3", [str(queue), "--watch", "Carol"]],
         [
-            "run",
             "p0",
-            f"LOOP_ENGINE=claude LOOP_MODEL='claude-opus-5-5' LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/proj-bob-sessions {project}/.loop/run.sh Bob {project}/.loop/CODER.md",
+            shlex.split(
+                f"LOOP_ENGINE=claude LOOP_MODEL='claude-opus-5-5' LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/proj-bob-sessions {project}/.loop/run.sh Bob {project}/.loop/CODER.md"
+            ),
         ],
         [
-            "run",
             "p1",
-            f"LOOP_ENGINE=claude LOOP_MODEL='claude-sonnet-5-5' LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/proj-carol-sessions {project}/.loop/run.sh Carol {project}/.loop/REVIEWER.md",
+            shlex.split(
+                f"LOOP_ENGINE=claude LOOP_MODEL='claude-sonnet-5-5' LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/proj-carol-sessions {project}/.loop/run.sh Carol {project}/.loop/REVIEWER.md"
+            ),
         ],
     ]
 

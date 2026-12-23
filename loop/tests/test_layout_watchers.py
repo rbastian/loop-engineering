@@ -6,30 +6,33 @@ the file in the project venv, which bootstrap.sh gives only ruff and pytest, so
 the watcher panes failed with ModuleNotFoundError: rich (lpe-a8p).
 """
 
-from pathlib import Path
+import shlex
 
-LAYOUT = Path(__file__).parents[2] / "skills/dev-env-setup/scripts/layout.sh"
+import pytest
+from _layout_helpers import LAYOUT, pane_commands, run_layout
 
 
-def watcher_commands() -> list[str]:
+def watcher_commands(tmp_path, mode) -> list[list[str]]:
+    result, _ = run_layout(tmp_path, [], mode=mode)
+    assert result.returncode == 0, result.stdout + result.stderr
     commands = [
-        line
-        for line in LAYOUT.read_text().splitlines()
-        if line.startswith("herdr pane run") and "watch.py" in line
+        shlex.split(c) for c in pane_commands(tmp_path, result) if "watch.py" in c
     ]
     assert len(commands) == 2
     return commands
 
 
-def test_both_watchers_run_watch_py_as_a_uv_script():
-    for command in watcher_commands():
-        assert "uv run .loop/watch.py" in command
+@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+def test_both_watchers_run_watch_py_as_a_uv_script(tmp_path, mode):
+    for words in watcher_commands(tmp_path, mode):
+        assert words[1:4] == ["uv", "run", ".loop/watch.py"]
 
 
-def test_both_watchers_get_the_bead_prefix():
+@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+def test_both_watchers_get_the_bead_prefix(tmp_path, mode):
     """watch.py matches bead IDs with the project's prefix only when it is
     given one, so layout.sh passes project.bead_prefix from .loop/loop.toml
     (lpe-7fn)."""
     assert 'load_loop_config "$PROJECT/.loop/loop.toml"' in LAYOUT.read_text()
-    for command in watcher_commands():
-        assert "--prefix $BEAD_PREFIX" in command
+    for words in watcher_commands(tmp_path, mode):
+        assert words[words.index("--prefix") + 1] == "demo"

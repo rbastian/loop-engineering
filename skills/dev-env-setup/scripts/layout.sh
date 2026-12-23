@@ -1,6 +1,6 @@
 #!/bin/bash
-# Start both loops and their queues in their own herdr tab, and both watchers
-# and the beads list in the caller's tab:
+# Start both loops and their queues in their own tab, and both watchers and
+# the beads list in the caller's tab, in the terminal manager of the caller:
 #   loop tab:      coder queue (1/3) | reviewer queue (1/3)           (top)
 #                  coder loop (2/3)  | reviewer loop (2/3)            (bottom)
 #   caller's tab:  coder watcher (1/2)  | reviewer watcher (1/2)       (top third)
@@ -17,12 +17,23 @@
 # on claude, so the reviewer reviews with a different model. On codex and agy
 # the model has no default, and run.sh uses the CLI's default model. fw and
 # freehand have no default model, so an agent on fw or freehand needs one.
-# Must run inside a herdr pane. Refuses to run twice for the same project.
+# The environment picks the terminal manager: HERDR_ENV=1 selects Herdr, and a
+# non-empty REX_BLOCK selects Rex. Herdr wins when both are set, because Herdr
+# panes inside a Rex pane inherit REX_BLOCK. layout.sh keeps the checks, the
+# arrangement and the commands, and sources layout-herdr.sh or layout-rex.sh,
+# which make every call to the terminal manager. With neither, layout.sh runs
+# the same checks, prints the command for each terminal and exits 0; it opens
+# and starts nothing.
+# Refuses to run while a run.sh loop of the project runs on this computer, in
+# any terminal, and while a tab or pane of this layout exists.
 set -euo pipefail
 
-if [ "${HERDR_ENV:-}" != 1 ]; then
-    echo "ERROR: not inside herdr (HERDR_ENV is not 1)"
-    exit 1
+if [ "${HERDR_ENV:-}" = 1 ]; then
+    TERMINAL=herdr
+elif [ -n "${REX_BLOCK:-}" ]; then
+    TERMINAL=rex
+else
+    TERMINAL=
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -92,81 +103,96 @@ done
 HARNESS_PATHS=$(harness_paths "$PROJECT/.loop")
 drift_line "$PROJECT/.loop/HARNESS_VERSION" || true
 
-if herdr tab list --workspace "$HERDR_WORKSPACE_ID" \
-    | jq -e --arg l "$LABEL" '.result.tabs[] | select(.label == $l)' >/dev/null; then
-    echo "ERROR: a tab named '$LABEL' already exists in this workspace; close it first"
-    exit 1
-fi
-PANES="$(herdr pane list --workspace "$HERDR_WORKSPACE_ID")"
-if jq -e --arg t "$HERDR_TAB_ID" \
-    '.result.panes[] | select(.tab_id == $t and (.label // "" | endswith(" watcher") or . == "Beads"))' \
-    >/dev/null <<<"$PANES"; then
-    echo "ERROR: this tab already has watcher or Beads panes; close them first"
-    exit 1
-fi
-QUEUE_LABEL="$(jq -r 'first(.result.panes[] | select((.label // "") | endswith(" queue")) | .label) // empty' <<<"$PANES")"
-if [ -n "$QUEUE_LABEL" ]; then
-    echo "ERROR: a pane named '$QUEUE_LABEL' already exists in this workspace; close it first"
+LOOPS="$(project_loops "$PROJECT" .loop)"
+if [ -n "$LOOPS" ]; then
+    echo "ERROR: loops of this project are running; stop them first:"
+    echo "$LOOPS"
     exit 1
 fi
 
-split() { herdr pane split "$1" --direction "$2" --ratio "$3" --cwd "$4" --no-focus | jq -r '.result.pane.pane_id'; }
-
-# Loops: a tab of their own, side by side.
-TAB=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$CODER_WORKTREE" --label "$LABEL" --no-focus)
-CODER_PANE=$(jq -r '.result.root_pane.pane_id' <<<"$TAB")
-REVIEWER_PANE=$(split "$CODER_PANE" right 0.5 "$REVIEWER_WORKTREE")
-
-# Queues: each split keeps the top third for the loop, and the new queue pane
-# takes the bottom two thirds. The swap moves the queue above the loop.
-# Pane IDs follow their processes through a swap.
-CODER_QUEUE=$(split "$CODER_PANE" down 0.33 "$PROJECT")
-herdr pane swap --source-pane "$CODER_QUEUE" --target-pane "$CODER_PANE" >/dev/null
-REVIEWER_QUEUE=$(split "$REVIEWER_PANE" down 0.33 "$PROJECT")
-herdr pane swap --source-pane "$REVIEWER_QUEUE" --target-pane "$REVIEWER_PANE" >/dev/null
-
-# Watchers: the split keeps the top third for the caller, then the swap moves
-# the new pane up there. Pane IDs follow their processes through a swap.
-CODER_WATCH=$(split "$HERDR_PANE_ID" down 0.33 "$PROJECT")
-herdr pane swap --source-pane "$CODER_WATCH" --target-pane "$HERDR_PANE_ID" >/dev/null
-REVIEWER_WATCH=$(split "$CODER_WATCH" right 0.5 "$PROJECT")
-# The swap moves focus to the watcher; give it back to the caller below.
-herdr pane focus --direction down --pane "$CODER_WATCH" >/dev/null
-# Beads: the right third of the bottom area, beside the calling pane.
-BEADS_PANE=$(split "$HERDR_PANE_ID" right 0.67 "$PROJECT")
-
-herdr pane rename "$CODER_PANE" "$CODER" >/dev/null
-herdr pane rename "$REVIEWER_PANE" "$REVIEWER" >/dev/null
-herdr pane rename "$CODER_QUEUE" "$CODER queue" >/dev/null
-herdr pane rename "$REVIEWER_QUEUE" "$REVIEWER queue" >/dev/null
-herdr pane rename "$CODER_WATCH" "$CODER watcher" >/dev/null
-herdr pane rename "$REVIEWER_WATCH" "$REVIEWER watcher" >/dev/null
-herdr pane rename "$BEADS_PANE" "Beads" >/dev/null
-
-# Watchers first: they wait for current.jsonl, so nothing is missed. They
-# match only this project's bead IDs.
-herdr pane run "$CODER_WATCH" "LOOP_LOG_DIR=$CODER_LOG uv run .loop/watch.py --agent $CODER --prefix $BEAD_PREFIX --tui" >/dev/null
-herdr pane run "$REVIEWER_WATCH" "LOOP_LOG_DIR=$REVIEWER_LOG uv run .loop/watch.py --agent $REVIEWER --prefix $BEAD_PREFIX --tui" >/dev/null
+# Each pane's shell parses its command once more, so every value is quoted.
+# printf %q keeps a space, a glob and an empty value as one argument, in bash
+# and in zsh.
+q() { printf '%q' "$1"; }
+# Usage: watch_cmd LOG AGENT
+watch_cmd() {
+    echo "LOOP_LOG_DIR=$(q "$1") uv run .loop/watch.py --agent $(q "$2") --prefix $(q "$BEAD_PREFIX") --tui"
+}
+# Usage: queue_cmd AGENT
+queue_cmd() { echo "$(q "$SCRIPT_DIR/queue.sh") --watch $(q "$1")"; }
+# The loops read the primary's harness files, so prompt changes merged to
+# main take effect without touching the worktrees.
+# Usage: loop_cmd ENGINE MODEL LOG AGENT PROMPT
+loop_cmd() {
+    echo "LOOP_ENGINE=$(q "$1") LOOP_MODEL=$(q "$2") LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=$(q "$3") $(q "$PROJECT/.loop/run.sh") $(q "$4") $(q "$PROJECT/.loop/$5")"
+}
+CODER_WATCH_CMD="$(watch_cmd "$CODER_LOG" "$CODER")"
+REVIEWER_WATCH_CMD="$(watch_cmd "$REVIEWER_LOG" "$REVIEWER")"
+CODER_QUEUE_CMD="$(queue_cmd "$CODER")"
+REVIEWER_QUEUE_CMD="$(queue_cmd "$REVIEWER")"
+CODER_CMD="$(loop_cmd "$CODER_ENGINE" "$CODER_MODEL" "$CODER_LOG" "$CODER" CODER.md)"
+REVIEWER_CMD="$(loop_cmd "$REVIEWER_ENGINE" "$REVIEWER_MODEL" "$REVIEWER_LOG" "$REVIEWER" REVIEWER.md)"
 
 # The beads list redraws only when it changes. bd list takes about 0.6 s, so a
 # loop that clears first leaves the pane blank on every cycle. bd turns color
 # off when it writes into a command substitution, so CLICOLOR_FORCE=1 keeps the
 # colors. Set it on the bd call only, not for the whole pane shell.
 BEADS_LOOP='clear; prev=; while true; do out=$(CLICOLOR_FORCE=1 bd list --status open,blocked,in_progress 2>&1); if [ "$out" != "$prev" ]; then clear; date "+updated %H:%M:%S"; printf "%s\n" "$out"; prev=$out; fi; sleep 5; done'
-herdr pane run "$BEADS_PANE" "$BEADS_LOOP" >/dev/null
 
-# The queue panes start before the loops. Their splits set the working directory
-# to the primary checkout, so bd reads its beads.
-herdr pane run "$CODER_QUEUE" "'$SCRIPT_DIR/queue.sh' --watch $CODER" >/dev/null
-herdr pane run "$REVIEWER_QUEUE" "'$SCRIPT_DIR/queue.sh' --watch $REVIEWER" >/dev/null
+# No terminal manager: one block for each terminal, in the order to start
+# them. Usage: print_block HEADING DIR COMMAND
+print_block() {
+    printf '==> %s\ncd %s\n%s\n\n' "$1" "$(q "$2")" "$3"
+}
+if [ -z "$TERMINAL" ]; then
+    echo "No terminal manager found (HERDR_ENV is not 1 and REX_BLOCK is empty)."
+    echo "Open a new terminal for each block below, in this order, and paste the"
+    echo "lines under its heading."
+    echo
+    print_block "$CODER watcher" "$PROJECT" "$CODER_WATCH_CMD"
+    print_block "$REVIEWER watcher" "$PROJECT" "$REVIEWER_WATCH_CMD"
+    print_block "Beads" "$PROJECT" "$BEADS_LOOP"
+    print_block "$CODER queue" "$PROJECT" "$CODER_QUEUE_CMD"
+    print_block "$REVIEWER queue" "$PROJECT" "$REVIEWER_QUEUE_CMD"
+    print_block "$CODER" "$CODER_WORKTREE" "$CODER_CMD"
+    print_block "$REVIEWER" "$REVIEWER_WORKTREE" "$REVIEWER_CMD"
+    exit 0
+fi
 
-# The loops read the primary's harness files, so prompt changes merged to
-# main take effect without touching the worktrees. The quotes keep a model
-# such as deepseek-flash-latest[1m] from being read as a glob.
-herdr pane run "$CODER_PANE" \
-    "LOOP_ENGINE=$CODER_ENGINE LOOP_MODEL='$CODER_MODEL' LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=$CODER_LOG $PROJECT/.loop/run.sh $CODER $PROJECT/.loop/CODER.md" >/dev/null
-herdr pane run "$REVIEWER_PANE" \
-    "LOOP_ENGINE=$REVIEWER_ENGINE LOOP_MODEL='$REVIEWER_MODEL' LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=$REVIEWER_LOG $PROJECT/.loop/run.sh $REVIEWER $PROJECT/.loop/REVIEWER.md" >/dev/null
+# The adapters fail with this when the terminal manager returns no pane ID.
+# Usage: need_pane_id PANE WHAT
+need_pane_id() {
+    [ -n "$1" ] || { echo "ERROR: $TERMINAL returned no pane ID for $2" >&2; return 1; }
+}
+# shellcheck source=layout-herdr.sh
+. "$SCRIPT_DIR/layout-$TERMINAL.sh"
+tm_refuse_existing "$LABEL"
+
+# Loops: a tab of their own, side by side.
+CODER_PANE=$(tm_new_tab "$LABEL" "$CODER_WORKTREE" "$CODER")
+REVIEWER_PANE=$(tm_split "$CODER_PANE" right 50 "$REVIEWER_WORKTREE" "$REVIEWER")
+
+# Queues: the top third, above each loop. Their working directory is the
+# primary checkout, so bd reads its beads.
+CODER_QUEUE=$(tm_split "$CODER_PANE" above 33 "$PROJECT" "$CODER queue")
+REVIEWER_QUEUE=$(tm_split "$REVIEWER_PANE" above 33 "$PROJECT" "$REVIEWER queue")
+
+# Watchers: the top third of the caller's tab, half each.
+CODER_WATCH=$(tm_split "$CALLER_PANE" above 33 "$PROJECT" "$CODER watcher")
+REVIEWER_WATCH=$(tm_split "$CODER_WATCH" right 50 "$PROJECT" "$REVIEWER watcher")
+tm_focus_caller "$CODER_WATCH"
+# Beads: the right third of the bottom area, beside the calling pane.
+BEADS_PANE=$(tm_split "$CALLER_PANE" right 33 "$PROJECT" "Beads")
+
+# Watchers first: they wait for current.jsonl, so nothing is missed. They
+# match only this project's bead IDs. The queue panes start before the loops.
+tm_run "$CODER_WATCH" "$CODER_WATCH_CMD"
+tm_run "$REVIEWER_WATCH" "$REVIEWER_WATCH_CMD"
+tm_run "$BEADS_PANE" "$BEADS_LOOP"
+tm_run "$CODER_QUEUE" "$CODER_QUEUE_CMD"
+tm_run "$REVIEWER_QUEUE" "$REVIEWER_QUEUE_CMD"
+tm_run "$CODER_PANE" "$CODER_CMD"
+tm_run "$REVIEWER_PANE" "$REVIEWER_CMD"
 
 echo "opened tab '$LABEL'"
 echo "  $CODER queue: $CODER_QUEUE   $REVIEWER queue: $REVIEWER_QUEUE"

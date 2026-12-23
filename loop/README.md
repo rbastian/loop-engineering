@@ -226,7 +226,7 @@ Before lpe-umq.2, `.loop/project.md` held the values as `KEY=value` lines, for e
 
 ## Install in a project
 
-The `dev-env-setup` skill in `../skills/dev-env-setup` does the setup. See the root README for how to install it. The skill asks for the agent names, the ship mode and the human who approves merges. It copies this folder into the project as `.loop/`, writes `.loop/project.md` from the template, and writes `.loop/loop.toml` from the answers. It also writes the interactive section into `CLAUDE.md` and `AGENTS.md`, between the `<!-- BEGIN LOOP INTERACTIVE -->` and `<!-- END LOOP INTERACTIVE -->` markers. Then it creates both worktrees and starts both loops and both watchers in herdr.
+The `dev-env-setup` skill in `../skills/dev-env-setup` does the setup. See the root README for how to install it. The skill asks for the agent names, the ship mode and the human who approves merges. It copies this folder into the project as `.loop/`, writes `.loop/project.md` from the template, and writes `.loop/loop.toml` from the answers. It also writes the interactive section into `CLAUDE.md` and `AGENTS.md`, between the `<!-- BEGIN LOOP INTERACTIVE -->` and `<!-- END LOOP INTERACTIVE -->` markers. Then it creates both worktrees and starts both loops and both watchers in Herdr or Rex, or prints the commands when neither runs.
 
 To set up a project by hand, follow these steps:
 
@@ -252,6 +252,8 @@ The cold reader runs on the coder's model when `coder.engine` is `claude`. For a
 ## Running
 
 Start each loop from its worktree, and point it at the `.loop/` files in the primary checkout. Prompt changes merged to `main` then take effect at the next session. The first argument to `run.sh` is the agent name from `loop.toml`. These examples use the default names.
+
+`layout.sh` from the setup skill starts both loops, both queues, both watchers and the Beads list in Herdr or Rex. Outside both, it starts nothing and prints these commands with the values of `.loop/loop.toml`, one block for each terminal. See [Stop and restart](#stop-and-restart).
 
 ```bash
 cd ../<name>-ralph
@@ -591,13 +593,13 @@ Stop both the shell loop and its headless session before restarting. Ctrl-C on a
 
 5. Repeat the process checks. Make sure that no shell loop, agent session or child process from the old loops remains before restarting. Do not stop unrelated sessions.
 
-For a Herdr restart, close the project's loop tab, both watcher panes and the Beads pane. Closing panes alone does not show that their sessions stopped. `layout.sh` refuses to start while that tab or those panes exist. From a Herdr pane that fills its tab, run the setup skill's layout script:
+For a restart with `layout.sh`, close the project's loop tab, both watcher panes and the Beads pane. `layout.sh` refuses to start while that tab or those panes exist, and while a `run.sh` loop of the project runs on this computer, in any terminal. It prints the PID of each such loop. It does not find loops on another computer. From a Herdr or Rex pane that fills its tab, run the setup skill's layout script:
 
 ```bash
 /path/to/loop-engineering/skills/dev-env-setup/scripts/layout.sh /path/to/project
 ```
 
-The script reads names, paths, engines and models from `.loop/loop.toml`. The environment variables `CODER_ENGINE`, `CODER_MODEL`, `REVIEWER_ENGINE` and `REVIEWER_MODEL` override them for one start. For a manual restart, use the commands under [Running](#running) from each agent's worktree. In-progress beads take priority over new work.
+The script picks the terminal manager from the environment: `HERDR_ENV=1` selects Herdr, and a non-empty `REX_BLOCK` selects Rex. Herdr wins when both are set. Outside both, it opens nothing and prints one block for each terminal, with a `cd` line and the command, in the order to start them. Paste each block into a new terminal. The script reads names, paths, engines and models from `.loop/loop.toml`. The environment variables `CODER_ENGINE`, `CODER_MODEL`, `REVIEWER_ENGINE` and `REVIEWER_MODEL` override them for one start. For a manual restart, use the commands under [Running](#running) from each agent's worktree. In-progress beads take priority over new work.
 
 ### Session logs
 

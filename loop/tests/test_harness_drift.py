@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from _loop_toml import write_loop_toml, write_uv
+from _loop_toml import write_exe, write_loop_toml, write_uv
 from test_bootstrap_interactive import run_bootstrap
 from test_update import (
     FILES,
@@ -87,6 +87,8 @@ def run_layout(tmp_path: Path, project: Path) -> subprocess.CompletedProcess:
     herdr = bin_dir / "herdr"
     herdr.write_text(HERDR_STUB)
     herdr.chmod(0o755)
+    # No processes, so that layout.sh never sees the real loops (lpe-g81).
+    write_exe(bin_dir / "ps", "")
     for tree in (f"{project}-bob", f"{project}-carol"):
         Path(tree).mkdir(exist_ok=True)
         Path(tree, ".git").write_text("gitdir: elsewhere\n")

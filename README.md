@@ -80,7 +80,7 @@ Additional tools depend on your setup:
 | `fw` launcher on `PATH`, with Fireworks configured | Either role when using a Fireworks model. Set an explicit model for each role using `fw`. |
 | `freehand` on `PATH` (`uv tool install freehand-ai`), signed in to the model's provider | Either role when using Freehand. Set an explicit model for each role using `freehand`. |
 | Telegram account and bot | Optional notifications and decision replies from your phone. Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` using the [setup instructions](loop/README.md#telegram-messages), and start the [reply reader](loop/README.md#telegram-replies) to send decisions back to the agents. |
-| [herdr](https://herdr.dev/) | The setup skill's automatic terminal layout. Without it, start the loops and watchers [manually](loop/README.md#running). |
+| [herdr](https://herdr.dev/) or Rex | The setup skill's automatic terminal layout. `layout.sh` opens it in the terminal manager that runs the setup. Without either, `layout.sh` prints the command for each terminal, to paste into a new terminal such as Terminal or Ghostty. See [Running](loop/README.md#running). |
 
 The watcher requires Python 3.13 or later and Rich. Running `uv run .loop/watch.py` supplies its script dependencies.
 
@@ -101,7 +101,7 @@ The skill finds `loop/` relative to its own directory. Keep the clone at that lo
 
 ### 2. Set up the target project
 
-In an interactive Claude Code session in your target project, inside herdr, run:
+In an interactive Claude Code session in your target project, inside Herdr or Rex, run:
 
 ```text
 /dev-env-setup
@@ -194,14 +194,14 @@ In `local` mode, the reviewer waits for the primary checkout to be on `main` wit
 
 An installed project's `.loop/project.md` holds the prose that the team shares: the stack, the meaning of each role and the **gate**, the required validation command. The default gate checks Ruff formatting, Ruff lint and pytest. Its local `.loop/loop.toml` holds the values: the agent names, the paths, the ship mode, the engines and the models. `loop/config.py` checks the file, and every script stops on an error before any loop starts. The runner appends the prose and a "Roles and paths" block with the values to each role prompt at the start of every session. `update.sh` migrates the `KEY=value` lines of an older `project.md` into `loop.toml`. See [Configuration](loop/README.md#configuration).
 
-Set each role's engine and model under `[coder]` and `[reviewer]` in `.loop/loop.toml` for Herdr launches. When starting a loop manually, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`).
+Set each role's engine and model under `[coder]` and `[reviewer]` in `.loop/loop.toml` for `layout.sh` launches. When starting a loop manually, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`).
 
 ## Operating the loop
 
 The [operating guide](loop/README.md) covers:
 
 - [Starting loops and watchers](loop/README.md#running), including engine, model, log and timeout settings.
-- [Agent queues](loop/README.md#agent-queues). Herdr shows each role's in-progress, ready and blocked beads above its loop.
+- [Agent queues](loop/README.md#agent-queues). The layout shows each role's in-progress, ready and blocked beads above its loop.
 - [Telegram notifications](loop/README.md#telegram-messages) and [decision replies](loop/README.md#telegram-replies). With a bot configured, the runner sends progress and items that need human attention. Start the reply reader separately to add decisions to parked or escalated beads and send them back to an agent.
 - [Session cost notes](loop/README.md#cost-notes). With stream logging enabled, the runner appends available cost and token information to the bead after a completed session. Claude's dollar figure estimates equivalent API usage.
 - [Stopping, restarting and recovering sessions](loop/README.md#stop-and-restart).
