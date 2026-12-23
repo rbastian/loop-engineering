@@ -159,6 +159,11 @@ if [ -z "$TERMINAL" ]; then
     exit 0
 fi
 
+# The adapters fail with this when the terminal manager returns no pane ID.
+# Usage: need_pane_id PANE WHAT
+need_pane_id() {
+    [ -n "$1" ] || { echo "ERROR: $TERMINAL returned no pane ID for $2" >&2; return 1; }
+}
 # shellcheck source=layout-herdr.sh
 . "$SCRIPT_DIR/layout-$TERMINAL.sh"
 tm_refuse_existing "$LABEL"

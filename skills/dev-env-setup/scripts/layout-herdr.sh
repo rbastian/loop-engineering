@@ -13,7 +13,8 @@
 #   tm_run PANE COMMAND           run COMMAND in the shell of PANE
 #   tm_focus_caller ABOVE         give the focus back to the calling pane;
 #                                 ABOVE is the pane right above it
-# tm_new_tab and tm_split fail when herdr returns no pane ID.
+# tm_new_tab and tm_split fail through need_pane_id of layout.sh when herdr
+# returns no pane ID.
 
 CALLER_PANE="$HERDR_PANE_ID"
 
@@ -38,17 +39,11 @@ tm_refuse_existing() {
     fi
 }
 
-# Print PANE, or fail with an error when it is empty. Usage: need_pane_id PANE WHAT
-need_pane_id() {
-    [ -n "$1" ] || { echo "ERROR: herdr returned no pane ID for $2" >&2; return 1; }
-    echo "$1"
-}
-
 tm_new_tab() {
     local pane
     pane=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$2" --label "$1" --no-focus \
         | jq -r '.result.root_pane.pane_id // empty')
-    need_pane_id "$pane" "the tab '$1'" >/dev/null || return 1
+    need_pane_id "$pane" "the tab '$1'" || return 1
     herdr pane rename "$pane" "$3" >/dev/null || return 1
     echo "$pane"
 }
@@ -67,7 +62,7 @@ tm_split() {
     ratio=${ratio%0}
     pane=$(herdr pane split "$1" --direction "$direction" --ratio "$ratio" --cwd "$4" --no-focus \
         | jq -r '.result.pane.pane_id // empty')
-    need_pane_id "$pane" "the split of $1" >/dev/null || return 1
+    need_pane_id "$pane" "the split of $1" || return 1
     if [ "$2" = above ]; then
         herdr pane swap --source-pane "$pane" --target-pane "$1" >/dev/null || return 1
     fi

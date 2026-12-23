@@ -68,6 +68,7 @@ def test_each_adapter_defines_the_same_functions():
         return sorted(re.findall(r"^(\w+)\(\)", text, re.MULTILINE))
 
     assert functions("layout-herdr.sh") == functions("layout-rex.sh")
+    assert all(name.startswith("tm_") for name in functions("layout-herdr.sh"))
     assert functions("layout-herdr.sh")
 
 

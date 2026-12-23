@@ -30,17 +30,11 @@ tm_refuse_existing() {
     fi
 }
 
-# Print BLOCK, or fail with an error when it is empty. Usage: need_pane_id BLOCK WHAT
-need_pane_id() {
-    [ -n "$1" ] || { echo "ERROR: rex returned no pane ID for $2" >&2; return 1; }
-    echo "$1"
-}
-
 tm_new_tab() {
     local block
     block=$(rex window new -s "$REX_BLOCK" --focus=false --cwd "$2" --json "$1" \
         | jq -r '.block_ids[0] // empty')
-    need_pane_id "$block" "the window '$1'" >/dev/null || return 1
+    need_pane_id "$block" "the window '$1'" || return 1
     rex block rename -s "$REX_BLOCK" "$block" "$3" >/dev/null || return 1
     echo "$block"
 }
@@ -49,7 +43,8 @@ tm_split() {
     local block
     block=$(rex split -s "$REX_BLOCK" -b "$1" --split="$2" --ratio "$3" --cwd "$4" \
         --label "$5" --focus=false --json | jq -r '.block_ids[0] // empty')
-    need_pane_id "$block" "the split of $1"
+    need_pane_id "$block" "the split of $1" || return 1
+    echo "$block"
 }
 
 tm_run() {

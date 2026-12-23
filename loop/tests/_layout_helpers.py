@@ -12,12 +12,11 @@ import subprocess
 from itertools import takewhile
 from pathlib import Path
 
-from _loop_toml import values_of, write_loop_toml, write_uv
+from _loop_toml import values_of, write_exe, write_loop_toml, write_uv
 
 LAYOUT = Path(__file__).parents[2] / "skills/dev-env-setup/scripts/layout.sh"
 
-FAKE_HERDR = """#!/bin/bash
-record() {
+FAKE_HERDR = """record() {
   printf '%s' "$1" >>"$HERDR_OPS_LOG"
   shift
   printf '\\t%s' "$@" >>"$HERDR_OPS_LOG"
@@ -35,7 +34,7 @@ case "$1 $2" in
     fi
     ;;
   "pane split")
-    n=$(cat "$HERDR_LOG.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$HERDR_LOG.n"
+    n=$(cat "$PANE_CMDS_LOG.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$PANE_CMDS_LOG.n"
     record split "$3" "$5" "$7" "$9"
     if [ "${FAKE_NO_ID:-}" = split ]; then
       echo '{"result":{"pane":{}}}'
@@ -47,15 +46,14 @@ case "$1 $2" in
   "pane focus") record focus "$3" "$4" "$5" "$6" ;;
   "pane rename") record rename "$3" "$4" ;;
   "pane run")
-    printf '%s\\n' "$4" >>"$HERDR_LOG"
+    printf '%s\\n' "$4" >>"$PANE_CMDS_LOG"
     record run "$3" "$4"
     ;;
 esac
 """
 
 # The fake rex records each call as its arguments, one tab-separated line.
-FAKE_REX = """#!/bin/bash
-(IFS=$'\\t'; printf '%s\\n' "$*") >>"$REX_OPS_LOG"
+FAKE_REX = """(IFS=$'\\t'; printf '%s\\n' "$*") >>"$REX_OPS_LOG"
 case "$1 $2" in
   "window ls") cat "$REX_WINDOWS"; exit ;;
   "block ls") cat "$REX_BLOCKS"; exit ;;
@@ -66,15 +64,15 @@ case "$1 $2" in
 esac
 case "$1" in
   split)
-    n=$(cat "$HERDR_LOG.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$HERDR_LOG.n"
+    n=$(cat "$PANE_CMDS_LOG.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$PANE_CMDS_LOG.n"
     if [ "${FAKE_NO_ID:-}" = split ]; then echo '{"block_ids":[]}'; else echo "{\\"block_ids\\":[\\"b$n\\"]}"; fi
     ;;
-  send) for text; do :; done; printf '%s\\n' "$text" >>"$HERDR_LOG" ;;
+  send) for text; do :; done; printf '%s\\n' "$text" >>"$PANE_CMDS_LOG" ;;
 esac
 """
 
-FAKE_PS = '#!/bin/bash\ncat "$FAKE_PS_OUT"\n'
-FAKE_LSOF = '#!/bin/bash\ncat "$FAKE_LSOF_OUT"\n'
+FAKE_PS = 'cat "$FAKE_PS_OUT"\n'
+FAKE_LSOF = 'cat "$FAKE_LSOF_OUT"\n'
 
 BASE_LINES = [
     "CODER=Bob",
@@ -86,26 +84,21 @@ BASE_LINES = [
 HEADING = "==> "
 
 
-def write_tool(bin_dir: Path, name: str, text: str) -> None:
-    tool = bin_dir / name
-    tool.write_text(text)
-    tool.chmod(0o755)
+def records(log: Path) -> list[list[str]]:
+    """The tab-separated words of each line of LOG."""
+    if not log.exists():
+        return []
+    return [line.split("\t") for line in log.read_text().splitlines()]
 
 
 def operation_records(tmp_path: Path) -> list[list[str]]:
     """The herdr operations, one list of words each."""
-    log = tmp_path / "herdr-ops.log"
-    if not log.exists():
-        return []
-    return [line.split("\t") for line in log.read_text().splitlines()]
+    return records(tmp_path / "herdr-ops.log")
 
 
 def rex_records(tmp_path: Path) -> list[list[str]]:
     """The arguments of each rex call."""
-    log = tmp_path / "rex-ops.log"
-    if not log.exists():
-        return []
-    return [line.split("\t") for line in log.read_text().splitlines()]
+    return records(tmp_path / "rex-ops.log")
 
 
 def rex_options(args: list[str]) -> tuple[list[str], dict[str, str]]:
@@ -141,7 +134,7 @@ def printed_blocks(stdout: str) -> dict[str, list[str]]:
 def pane_commands(tmp_path: Path, result: subprocess.CompletedProcess) -> list[str]:
     """The command of each pane, in the order layout.sh starts them. Without a
     terminal manager, the commands are the last line of each printed block."""
-    log = tmp_path / "herdr.log"
+    log = tmp_path / "pane-commands.log"
     if log.exists():
         return log.read_text().splitlines()
     return [lines[-1] for lines in printed_blocks(result.stdout).values()]
@@ -191,10 +184,10 @@ def run_layout(
 
     bin_dir = tmp_path / "bin"
     write_uv(bin_dir)
-    write_tool(bin_dir, "herdr", FAKE_HERDR)
-    write_tool(bin_dir, "rex", FAKE_REX)
-    write_tool(bin_dir, "ps", FAKE_PS)
-    write_tool(bin_dir, "lsof", FAKE_LSOF)
+    write_exe(bin_dir / "herdr", FAKE_HERDR)
+    write_exe(bin_dir / "rex", FAKE_REX)
+    write_exe(bin_dir / "ps", FAKE_PS)
+    write_exe(bin_dir / "lsof", FAKE_LSOF)
     (bin_dir / "jq").symlink_to(shutil.which("jq"))
     for name, present in (
         ("fw", fw),
@@ -203,7 +196,7 @@ def run_layout(
         ("freehand", freehand),
     ):
         if present:
-            write_tool(bin_dir, name, "#!/bin/sh\n")
+            write_exe(bin_dir / name, "")
 
     def write_json(name: str, value: dict) -> str:
         path = tmp_path / name
@@ -218,7 +211,7 @@ def run_layout(
     full_env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "HOME": str(tmp_path),
-        "HERDR_LOG": str(tmp_path / "herdr.log"),
+        "PANE_CMDS_LOG": str(tmp_path / "pane-commands.log"),
         "HERDR_OPS_LOG": str(tmp_path / "herdr-ops.log"),
         "HERDR_PANES": write_json("panes.json", {"result": {"panes": panes or []}}),
         "HERDR_TABS": write_json("tabs.json", {"result": {"tabs": tabs or []}}),
