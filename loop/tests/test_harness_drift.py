@@ -87,6 +87,10 @@ def run_layout(tmp_path: Path, project: Path) -> subprocess.CompletedProcess:
     herdr = bin_dir / "herdr"
     herdr.write_text(HERDR_STUB)
     herdr.chmod(0o755)
+    # No processes, so that layout.sh never sees the real loops (lpe-g81).
+    ps = bin_dir / "ps"
+    ps.write_text("#!/bin/sh\n")
+    ps.chmod(0o755)
     for tree in (f"{project}-bob", f"{project}-carol"):
         Path(tree).mkdir(exist_ok=True)
         Path(tree, ".git").write_text("gitdir: elsewhere\n")

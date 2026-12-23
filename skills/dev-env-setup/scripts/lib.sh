@@ -299,3 +299,55 @@ check_engine() {
         return 1
     fi
 }
+
+# Print one line for each run.sh loop of the project at PROJECT, with the
+# harness installed in PROJECT/INSTALL, on this computer. A candidate has
+# run.sh (bare or as a path) as its first word, or as its second word after
+# bash or sh (including login shells). It belongs to this project if its
+# arguments name the install or its cwd is in a worktree. Loops of other
+# projects and loops on other computers do not count. It never stops a
+# process. Usage: project_loops PROJECT INSTALL
+project_loops() (
+    project="$1" install="$2"
+    project_real="$(cd "$project" && pwd -P)"
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    candidates="$tmp/candidates" cwds="$tmp/cwds"
+    : >"$candidates"
+    ps -Ao pid=,args= | while read -r pid args; do
+        read -r first second _ <<<"$args"
+        case "${first##*/}" in
+            bash | sh | -bash | -sh) script="$second" ;;
+            *) script="$first" ;;
+        esac
+        case "$script" in run.sh | */run.sh) ;; *) continue ;; esac
+        case "$args" in
+            *"$project/$install/"* | *"$project_real/$install/"*) echo "  PID $pid: $args" ;;
+            *) echo "$pid $args" >>"$candidates" ;;
+        esac
+    done
+    [ -s "$candidates" ] || exit 0
+    # The working directory of every other run.sh, as "PID CWD" lines, from
+    # /proc on Linux or one lsof call on macOS.
+    if [ -d /proc/self ]; then
+        while read -r pid args; do
+            cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null)" && echo "$pid $cwd"
+        done <"$candidates" >"$cwds" || true
+    else
+        lsof -a -d cwd -Fpn -p "$(cut -d' ' -f1 "$candidates" | paste -sd, -)" 2>/dev/null \
+            | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid " " substr($0, 2) }' >"$cwds" || true
+    fi
+    trees="$(git -C "$project" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' \
+        | while IFS= read -r tree; do (cd "$tree" 2>/dev/null && pwd -P) || true; done)"
+    while read -r pid cwd; do
+        while IFS= read -r tree; do
+            [ -n "$tree" ] || continue
+            case "$cwd/" in
+                "$tree/"*)
+                    echo "  PID $pid in $cwd: $(sed -n "s/^$pid //p" "$candidates")"
+                    break
+                    ;;
+            esac
+        done <<<"$trees"
+    done <"$cwds"
+)

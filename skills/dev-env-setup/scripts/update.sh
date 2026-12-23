@@ -155,56 +155,11 @@ fail() {
     printf '\nFAILED: %s\n' "$1"
 }
 
-# A candidate has run.sh (bare or as a path) as its first word, or as its
-# second word after bash or sh (including login shells). It belongs to this
-# project if its arguments name the install or its cwd is in a worktree.
-# update.sh never stops a process.
-project_loops() {
-    local trees pid args cwd tree first second script candidates="$TMP/candidates" cwds="$TMP/cwds"
-    : >"$candidates"
-    ps -Ao pid=,args= | while read -r pid args; do
-        read -r first second _ <<<"$args"
-        case "${first##*/}" in
-            bash | sh | -bash | -sh) script="$second" ;;
-            *) script="$first" ;;
-        esac
-        case "$script" in run.sh | */run.sh) ;; *) continue ;; esac
-        case "$args" in
-            *"$PROJECT/$INSTALL/"* | *"$PROJECT_REAL/$INSTALL/"*) echo "  PID $pid: $args" ;;
-            *) echo "$pid $args" >>"$candidates" ;;
-        esac
-    done
-    [ -s "$candidates" ] || return 0
-    # The working directory of every other run.sh, as "PID CWD" lines, from
-    # /proc on Linux or one lsof call on macOS.
-    if [ -d /proc/self ]; then
-        while read -r pid args; do
-            cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null)" && echo "$pid $cwd"
-        done <"$candidates" >"$cwds" || true
-    else
-        lsof -a -d cwd -Fpn -p "$(cut -d' ' -f1 "$candidates" | paste -sd, -)" 2>/dev/null \
-            | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid " " substr($0, 2) }' >"$cwds" || true
-    fi
-    trees="$(git -C "$PROJECT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' \
-        | while IFS= read -r tree; do (cd "$tree" 2>/dev/null && pwd -P) || true; done)"
-    while read -r pid cwd; do
-        while IFS= read -r tree; do
-            [ -n "$tree" ] || continue
-            case "$cwd/" in
-                "$tree/"*)
-                    echo "  PID $pid in $cwd: $(sed -n "s/^$pid //p" "$candidates")"
-                    break
-                    ;;
-            esac
-        done <<<"$trees"
-    done <"$cwds"
-}
-
 echo "==> checks for $DIR"
 
 # The loops read these files while they run, and a rewrite of run.sh under a
 # running bash can corrupt it.
-LOOPS="$(project_loops)"
+LOOPS="$(project_loops "$PROJECT" "$INSTALL")"
 if [ -n "$LOOPS" ]; then
     fail "loops of this project are running. Stop them first (see 'Stop and restart' in loop/README.md):"
     echo "$LOOPS"
