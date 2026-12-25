@@ -834,8 +834,8 @@ def status_tick() -> None:
 def close(event: dict) -> None:
     """Fold a Claude or fw closing result event into SESSION and COSTS.
 
-    It goes through the session's reporter like any other line of such a log,
-    without printing. Only those two engines write this event.
+    Kept for its callers: `track` already sends this event, like any other
+    line of such a log, through the session's reporter, without printing.
     """
     if has_reporter():
         report(event, show=False)
@@ -1023,20 +1023,19 @@ def freehand_event(event: dict, show: bool = True) -> None:
 def note_tool(command: str) -> None:
     """Count one tool call and, if it is the first to name a bead, take it.
 
-    Both engines fold their tool calls through here. First one wins: Ralph
-    opens with his claim and Alice with her `Review round <n> started` note,
-    and both go on to mention other beads that must not move the header.
+    The engines without a reporter fold their tool calls through here.
     """
     SESSION.tools += 1
-    if not SESSION.bead:
-        SESSION.bead = bead_in(command)
+    note_bead(command)
 
 
 def note_bead(command: str) -> None:
     """Take the bead a command names, if no earlier command named one.
 
-    `note_tool` without the count: for an engine with a reporter, the fold
-    counts the tool calls.
+    First one wins: Ralph opens with his claim and Alice with her `Review
+    round <n> started` note, and both go on to mention other beads that must
+    not move the header. For an engine with a reporter, the fold counts the
+    tool calls, so this counts none.
     """
     if not SESSION.bead:
         SESSION.bead = bead_in(command)
@@ -1110,7 +1109,8 @@ def track(event: dict, kind: str) -> None:
     Every piece of session state is updated here and nowhere else, so a watcher
     that attaches partway through can replay the log through this alone and
     reach the same header the printing path would have produced. Both
-    vocabularies are folded here, for the same reason.
+    vocabularies are folded here, for the same reason. An engine with a
+    reporter goes through `report`, whose fold is in watcher/core.py.
     """
     if kind not in SESSION_KINDS and has_reporter():
         report(event, show=False)
