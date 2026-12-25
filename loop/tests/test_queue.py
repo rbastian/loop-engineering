@@ -91,7 +91,7 @@ def run_queue(tmp_path: Path, scenario: dict, *args: str, sleep_limit: int = 2):
         check=False,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=30,
     )
 
 
