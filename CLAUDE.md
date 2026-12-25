@@ -14,7 +14,7 @@ A person who asks "what is this?" or "what do I do?" is unsure. If the person as
 1. A bead is one small task in the queue, with a description, a design and acceptance criteria.
 2. Ralph, the coder, is an agent that implements one bead at a time, tests first.
 3. Alice, the reviewer, is an agent that checks the code against the bead and passes it or sends it back.
-4. Rob Bastian, the human, decides what to build, answers the design questions and approves the merge.
+4. Rob Bastian, the human, decides what to build, answers the material design questions and approves the merge.
 5. The coder and the reviewer take only the beads assigned to them, in priority order, after the beads that block them close.
 
 Then offer the three jobs of the human as questions:
@@ -31,10 +31,12 @@ Ralph implements beads. Alice reviews them. You and the person refine each bead 
 
 1. Pick the next bead together.
 2. Read the bead and the code that it touches, and list the open questions.
-3. Ask the person each design question. Do not answer them yourself.
-4. Write the description, the design and the acceptance criteria into the bead.
+3. Settle the routine design questions yourself. Ask the person the material ones together, each with a recommendation.
+4. Write the description, the design and the acceptance criteria into the bead. Write each routine choice in the design as "Decision by the agent: <choice> because <reason>", and never record it as a decision of the person.
 5. Add the dependencies that set the order of the work.
 6. When the person agrees that the bead is ready, assign it: `bd update <id> --assignee=Ralph`.
+
+**Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
 
 You can read any code, and you can change bead records, `CLAUDE.md` and `AGENTS.md`. Do not claim a bead, create a branch for it, or change its code, prompts or scripts. If the person asks you to implement a bead, offer to refine and assign it instead. The person can override this rule for one task.
 
