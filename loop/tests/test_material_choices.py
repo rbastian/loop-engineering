@@ -7,21 +7,18 @@ that the bead leaves open parks the bead with a `Spec change proposed:` note.
 """
 
 import re
-from pathlib import Path
 
 import pytest
 from test_pr_markdown import in_order
-from test_review_method import fenced, section
+from test_prompt_defects import BLOCKING_RULES, bullet, table_row
+from test_review_bead import AGENT, SKILL
+from test_review_method import LOOP_README, REVIEWER, fenced, section, step
+from test_routing_state import CODER, DOCS
 
-LOOP = Path(__file__).parents[1]
-ROOT = LOOP.parent
-CODER = (LOOP / "CODER.md").read_text()
-REVIEWER = (LOOP / "REVIEWER.md").read_text()
-TEMPLATE = (LOOP / "interactive.template.md").read_text()
-SKILL = (ROOT / "skills/review-bead/SKILL.md").read_text()
-COLD_READER = (ROOT / "skills/review-bead/agents/cold-reader.md").read_text()
-LOOP_README = (LOOP / "README.md").read_text()
-README = (ROOT / "README.md").read_text()
+TEMPLATE = DOCS["loop/interactive.template.md"]
+README = DOCS["README.md"]
+SKILL_TEXT = SKILL.read_text()
+COLD_READER = AGENT.read_text()
 
 RULE = (
     "**Material and routine choices.** A choice is material when it makes one "
@@ -41,18 +38,8 @@ PROPOSAL_NOTE = 'bd note <id> "Spec change proposed: <change> because <evidence>
 PROPOSAL_STATE = 'bd set-state <id> loop=parked --reason "Spec change proposed"'
 
 WRONG = section(CODER, "When Things Go Wrong")
-BLOCKING_RULES = REVIEWER.split("**Blocking**")[1].split("### Phase 2")[0]
-
-
-def bullet(text: str, value: str) -> str:
-    """The CODER.md Phase 0 routing bullet for VALUE, with its indented lines."""
-    found = re.search(
-        rf"^  - \*\*`{value}`\*\*.*?(?=^  - \*\*|^  The git checks)",
-        text,
-        re.DOTALL | re.MULTILINE,
-    )
-    assert found, value
-    return found[0]
+# The CODER.md Context text after the rule, where the coder's part of it lives.
+RULE_CONTEXT = CODER.split(RULE)[1].split("## Where you work")[0]
 
 
 def coder_step(number: int) -> str:
@@ -64,19 +51,17 @@ def coder_step(number: int) -> str:
     return found[1]
 
 
-def proposal_rule() -> str:
-    (rule,) = [
-        item
-        for item in re.split(r"^- ", WRONG, flags=re.MULTILINE)
-        if PROPOSAL_NOTE in item
-    ]
-    return rule
+(PROPOSAL_RULE,) = [
+    item
+    for item in re.split(r"^- ", WRONG, flags=re.MULTILINE)
+    if PROPOSAL_NOTE in item
+]
 
 
 # Criterion 1: the rule, word for word, in four files.
 @pytest.mark.parametrize(
     "text",
-    [CODER, REVIEWER, TEMPLATE, SKILL],
+    [CODER, REVIEWER, TEMPLATE, SKILL_TEXT],
     ids=["CODER.md", "REVIEWER.md", "interactive.template.md", "SKILL.md"],
 )
 def test_the_rule_is_in_the_file_word_for_word(text):
@@ -85,11 +70,9 @@ def test_the_rule_is_in_the_file_word_for_word(text):
 
 # Criterion 2: routine choices and the Decision: note.
 def test_the_coder_records_routine_choices_and_does_not_park_for_them():
-    assert DECISION_NOTE in CODER
-    context = CODER.split(RULE)[1].split("## Where you work")[0]
-    assert DECISION_NOTE in context
-    assert "does not park" in context or "never parks" in context
-    assert "trivial" in context
+    assert DECISION_NOTE in RULE_CONTEXT
+    assert "never parks" in RULE_CONTEXT
+    assert "trivial" in RULE_CONTEXT
 
 
 def test_the_guess_rule_is_gone():
@@ -97,23 +80,21 @@ def test_the_guess_rule_is_gone():
 
 
 def test_design_decision_means_a_material_choice():
-    context = CODER.split(RULE)[1].split("## Where you work")[0]
-    assert '"design decision"' in context
-    assert "material choice" in context
+    assert '"design decision"' in RULE_CONTEXT
+    assert "material choice" in RULE_CONTEXT
     # The note and reason text stay as they are.
     assert "Rebase conflict needs a design decision: <files>" in CODER
     assert "needs a design decision) go into the bead's notes" in CODER
 
 
 def test_a_routine_departure_is_explained_in_a_note_for_the_reviewer():
-    context = CODER.split(RULE)[1].split("## Where you work")[0]
-    assert "`Note for $REVIEWER:`" in context
-    assert "routine" in context
+    assert "`Note for $REVIEWER:`" in RULE_CONTEXT
+    assert "routine" in RULE_CONTEXT
 
 
 # Criterion 3: the proposal path.
 def test_the_proposal_path_parks_with_the_proposal_as_the_last_note():
-    rule = proposal_rule()
+    rule = PROPOSAL_RULE
     assert "material choice" in rule
     assert in_order(
         rule,
@@ -124,7 +105,7 @@ def test_the_proposal_path_parks_with_the_proposal_as_the_last_note():
 
 
 def test_the_proposal_path_has_both_branch_cases():
-    rule = proposal_rule()
+    rule = PROPOSAL_RULE
     # The branch has work: checkpoint, keep the branch, stay in_progress.
     assert "Checkpoint committed:" in rule
     assert "`in_progress`" in rule
@@ -163,12 +144,8 @@ def test_the_returned_branch_covers_an_unapproved_material_choice():
 
 
 def test_the_parked_rows_and_self_check_name_the_proposal():
-    (row,) = [line for line in CODER.splitlines() if line.startswith("| `loop=parked`")]
-    assert "spec change proposed" in row
-    (row,) = [
-        line for line in LOOP_README.splitlines() if line.startswith("| `parked`")
-    ]
-    assert "Spec change proposed:" in row
+    assert "spec change proposed" in table_row(CODER, "parked")
+    assert "Spec change proposed:" in table_row(LOOP_README, "parked")
     self_check = section(CODER, "Self-check: Am I done?")
     (parked,) = [line for line in self_check.splitlines() if "**Parked:**" in line]
     assert "proposal" in parked
@@ -176,10 +153,8 @@ def test_the_parked_rows_and_self_check_name_the_proposal():
 
 # Criterion 4: the reviewer's rules.
 def test_the_reviewer_reads_the_decision_and_proposal_notes():
-    phase1 = section(REVIEWER, "Phase 1 — Review round")
-    step2 = re.search(r"^2\. (.*?)(?=^3\. )", phase1, re.DOTALL | re.MULTILINE)[1]
-    assert "`Decision:`" in step2
-    assert "`Spec change proposed:`" in step2
+    assert "`Decision:`" in step(2)
+    assert "`Spec change proposed:`" in step(2)
 
 
 def test_the_reviewer_has_the_four_choice_rules_before_the_departure_rules():
@@ -245,15 +220,17 @@ def test_the_template_settles_routine_questions_and_asks_material_ones():
 
 # Criterion 7: the review-bead skill and the cold reader.
 def test_the_skill_sends_only_material_questions_to_the_person():
-    step4 = section(SKILL, "Step 4: Sort the findings")
+    step4 = section(SKILL_TEXT, "Step 4: Sort the findings")
     assert "Do not answer it yourself" not in step4
     assert "routine" in step4 and "material" in step4
     assert '"Decision by the agent: <choice> because <reason>"' in step4
     (decisions,) = [
-        line for line in SKILL.splitlines() if line.startswith("- **Decisions**")
+        line for line in SKILL_TEXT.splitlines() if line.startswith("- **Decisions**")
     ]
     assert "Decision by the agent" in decisions
-    assert "<a> settled by the agent" in section(SKILL, "Step 6: Record and hand over")
+    assert "<a> settled by the agent" in section(
+        SKILL_TEXT, "Step 6: Record and hand over"
+    )
 
 
 def test_the_cold_reader_marks_each_guess_material_or_routine():

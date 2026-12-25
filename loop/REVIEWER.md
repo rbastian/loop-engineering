@@ -168,7 +168,7 @@ gh pr view <number> --json state,mergeable
 
   ### Decisions
 
-  - <choice> because <reason>, one bullet for each `Decision:` note of the coder. Leave this section out when there are none.
+  - <choice> because <reason>, one bullet for each `Decision:` note of the coder.
 
   ### Checked
 

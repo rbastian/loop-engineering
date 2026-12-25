@@ -254,7 +254,7 @@ When a check or a test fails at step 8, or the gate fails at step 12, and the fa
 Before exiting, verify your end state is ONE of these three:
 
 - **Handed off:** gate passed, work committed on its feature branch, in `pr` mode pushed with a PR open, bead `in_progress` with `loop=review` (or `loop=rebased` after a rebase) and assigned to `$REVIEWER` with a "Handed to `$REVIEWER` for review" note, the branch left in place, your worktree back on `loop` and clean.
-- **Parked:** bead with `loop=parked` and assigned to `$HUMAN`, with a note that says exactly what blocks it, `main` untouched, your worktree back on `loop` and clean. If a branch with work exists, the work is committed on it and the bead is `in_progress`. For an unclear design, no code written, or a proposal with no work on the branch, the bead is `open` and the branch is deleted. For a proposal, the `Spec change proposed:` note is the newest note.
+- **Parked:** bead with `loop=parked` and assigned to `$HUMAN`, with a note that says exactly what blocks it, `main` untouched, your worktree back on `loop` and clean. If a branch with work exists, the work is committed on it and the bead is `in_progress`. If no branch with work exists, the bead is `open` and the branch is deleted. For a proposal, the `Spec change proposed:` note is the newest note.
 - **Blocked on broken main:** work committed on its feature branch, bead `open` with `loop=blocked` and assigned to `$CODER`, a dependency on an open `broken-main` bug bead, a "Blocked by <bug-id>" note, the branch left in place, your worktree back on `loop` and clean.
 
 Any other state means you are NOT done. Go back to the first incomplete step.
@@ -323,14 +323,13 @@ Your session's work is done at the handoff. The bead itself CLOSES only when its
   git checkout loop    # if the worktree is not on it
   ```
   Pick up a different ready bead or EXIT.
-- **Bead design is incomplete or unclear, and you can propose nothing:** Park the bead with `$HUMAN` and say why, then delete any branch you created for it. If you park again after `$HUMAN` rejected a proposal and the branch has work, keep the branch and the status `in_progress`, as for a proposal, and leave out `--status=open`. Pick up a different ready bead or EXIT.
+- **Bead design is incomplete or unclear, and you can propose nothing:** Handle the branch as for a proposal, above. Then park the bead with `$HUMAN` and say why. Pick up a different ready bead or EXIT.
   ```bash
-  bd update <id> --status=open
   bd note <id> "Blocked: <reason>"
   bd set-state <id> loop=parked --reason "Design unclear"
   bd update <id> --assignee="$HUMAN"
+  git checkout loop    # if the worktree is not on it
   ```
-  Do not park for a routine choice. Settle it, and write a `Decision:` note when a reader of the diff could question it.
 - **An external service from the Project section is unavailable** (missing or expired credentials, network failure): work against fixtures or committed data. Write on the bead what you could not test live, and put a clear TODO in the bead notes, not in code comments. Never put credentials in code or in output.
 - **bd command fails with a lock/unavailable error:** the beads DB is single-writer and the human may be using it interactively. Wait a few seconds and retry the same command; only park if it stays down.
 - **You were interrupted mid-bead in a previous session:** Your checkpoint commits and bead notes are the recovery data — Phase 0 tells you how to resume from them.
