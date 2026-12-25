@@ -10,9 +10,8 @@ with SIGINT ignored.
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+from _loop_toml import ROOT
 
 
 def test_ctrl_c_test_passes_when_pytest_starts_with_sigint_ignored():
@@ -26,7 +25,7 @@ def test_ctrl_c_test_passes_when_pytest_starts_with_sigint_ignored():
             "no:cacheprovider",
             "loop/tests/test_run_pause.py::test_ctrl_c_stops_the_loop",
         ],
-        cwd=REPO,
+        cwd=ROOT,
         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN),
         check=False,
         capture_output=True,
