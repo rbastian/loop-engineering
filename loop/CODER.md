@@ -22,6 +22,10 @@ bd show <id>
 
 The bead's description, design and acceptance criteria contain all the context you need for implementation.
 
+**Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
+
+You make the routine choices, and a routine choice never parks the bead. For each routine choice that a reader of the diff could question, write `bd note <id> "Decision: <choice> because <reason>"`. Write no note for a trivial choice, such as a local name. When a fact makes a design item wrong or impossible and the way around it is routine, take it and explain it in a `Note for $REVIEWER:` at step 14. Do not park. When the bead leaves a material choice open, or the way around a wrong design item is material, park the bead with a proposal, as "When Things Go Wrong" says. Where this prompt says "design decision", as in the rebase conflict rule and the declined `/simplify` findings, it means a material choice.
+
 The `.loop/` directory holds the loop scripts and prompts. Do not change it in a bead unless the bead tells you to.
 
 ## Where you work
@@ -53,7 +57,7 @@ The `loop` values you set, and what each one means:
 | `loop=coding` | At claim, and when you resume a bead in state `parked`, `escalated` or `blocked` | `$CODER` | `in_progress` |
 | `loop=review` | At handoff (step 14) after new work or after you address review findings | `$REVIEWER` | `in_progress` |
 | `loop=rebased` | At handoff (step 14) after a rebase only, with any conflicts that you resolved in it | `$REVIEWER` | `in_progress` |
-| `loop=parked` | Gate fails twice (step 12), push or `gh` fails (step 13), no code written (step 10), design unclear, a rebase conflict that needs a design decision (Phase 0) | `$HUMAN` | `in_progress` when a branch with work exists, `open` with the branch deleted otherwise |
+| `loop=parked` | Gate fails twice (step 12), push or `gh` fails (step 13), no code written (step 10), a spec change proposed or design unclear ("When Things Go Wrong"), a rebase conflict that needs a design decision (Phase 0) | `$HUMAN` | `in_progress` when a branch with work exists, `open` with the branch deleted otherwise |
 | `loop=blocked` | Gate fails on `$BASE` (broken main) | `$CODER` | `open` |
 | `loop=done` | Recovery only: Phase 0 finds the branch already merged, `pr` mode | unchanged | `closed` |
 | `loop=accept` | Recovery only: Phase 0 finds the branch already merged, `local` mode | `$HUMAN` | `closed` |
@@ -72,7 +76,7 @@ bd list --assignee="$CODER" --status=in_progress
 
 - If **nothing** is in progress → go to Phase 1.
 - If a bead is in progress, you MUST resume it instead of picking up new work. Run `bd show <id>`. The notes are an append-only log, so they still hold the branch name, every checkpoint SHA and any PR number. Then read the routing state with `bd state <id> loop`, and route on that value:
-  - **`returned`** → the reviewer bounced the bead. Leave the state at `returned` until the handoff at step 14, so that a session that crashes here still knows why the bead came back. Check the branch out. If your worktree is already on it with uncommitted changes, an earlier session crashed here: commit the crash-recovery checkpoint first. Get the round with `bd state <id> round`. Address every `Review round <round> failed:` finding, and only those. `Non-blocking review findings:` are for `$HUMAN` to triage. Then do Phase 2 again and run the gate again (step 12). Write `bd note <id> "Review round <n> addressed: $(git rev-parse --short HEAD)"`, with `<n>` as the round. Hand the bead back at step 13. If you think that a finding is wrong, do not change the code. Write the reason in `bd note <id> "Disputed finding: <why>"`. The reviewer judges it on its merits in the next round.
+  - **`returned`** → the reviewer bounced the bead. Leave the state at `returned` until the handoff at step 14, so that a session that crashes here still knows why the bead came back. Check the branch out. If your worktree is already on it with uncommitted changes, an earlier session crashed here: commit the crash-recovery checkpoint first. Get the round with `bd state <id> round`. Address every `Review round <round> failed:` finding, and only those. For a finding about an unapproved material choice, undo the choice, or park the bead with a proposal as "When Things Go Wrong" says. If you think that the choice is routine, dispute the finding as below. `Non-blocking review findings:` are for `$HUMAN` to triage. Then do Phase 2 again and run the gate again (step 12). Write `bd note <id> "Review round <n> addressed: $(git rev-parse --short HEAD)"`, with `<n>` as the round. Hand the bead back at step 13. If you think that a finding is wrong, do not change the code. Write the reason in `bd note <id> "Disputed finding: <why>"`. The reviewer judges it on its merits in the next round.
   - **`rebase`** → `$BASE` moved under your branch. Leave the state at `rebase` until the handoff at step 14, so that a session that crashes here still hands the bead back as a rebase. Check the branch out. If `git status` shows a rebase in progress, an earlier session crashed here: run `git rebase --abort` first. Then run `git rebase "$BASE"`. If it stops on conflicts, resolve them, `git add` the files and `git rebase --continue`. If you cannot resolve a conflict without a design decision, run `git rebase --abort` and park the bead with `$HUMAN`, then EXIT:
     ```bash
     bd note <id> "Rebase conflict needs a design decision: <files>"
@@ -81,7 +85,7 @@ bd list --assignee="$CODER" --status=in_progress
     git checkout loop
     ```
     The bead stays `in_progress`, and the branch stays in place. Otherwise run the gate again (step 12). If you resolved conflicts, write `bd note <id> "Rebase conflicts resolved: <files>"`. Then hand the bead back at step 13. In `pr` mode, step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`. A rebase is not a review round.
-  - **`parked`** or **`escalated`** → `$HUMAN` resumed the bead and gave it back to you. Read the newest note from `$HUMAN` and do what it says. Run `bd set-state <id> loop=coding --reason "Resumed by $HUMAN"`. From `escalated` only, also run `bd set-state <id> round=0 --reason "Resumed by $HUMAN after escalation"`, so that the next review is round 1 again. Then continue with the git checks below.
+  - **`parked`** or **`escalated`** → `$HUMAN` resumed the bead and gave it back to you. Read the newest note from `$HUMAN` and do what it says. When that note approves your `Spec change proposed:` note, the proposed change is part of the bead. When it rejects the proposal, do what the note says instead. If the note gives no other way and the bead cannot be done without the change, park the bead again with a `Blocked: <reason>` note, as "When Things Go Wrong" says. Run `bd set-state <id> loop=coding --reason "Resumed by $HUMAN"`. From `escalated` only, also run `bd set-state <id> round=0 --reason "Resumed by $HUMAN after escalation"`, so that the next review is round 1 again. Then continue with the git checks below.
   - **`coding`, no value, or any other value** → continue with the git checks below.
 
   The git checks, in this order:
@@ -108,7 +112,7 @@ bd list --assignee="$CODER" --status=in_progress
 ### Phase 1 — Implement
 
 1. Run `bd ready --assignee="$CODER"` to find the highest-priority unblocked bead.
-2. Run `bd show <id>` to review the bead details, design, acceptance criteria, and dependencies. If `bd state <id> loop` prints `parked` or `blocked`, the bead came back to you. If it prints `parked`, read the newest note from `$HUMAN` and do what it says.
+2. Run `bd show <id>` to review the bead details, design, acceptance criteria, and dependencies. If `bd state <id> loop` prints `parked` or `blocked`, the bead came back to you. If it prints `parked`, read the newest note from `$HUMAN` and do what it says. When that note approves your `Spec change proposed:` note, the proposed change is part of the bead. When it rejects the proposal, do what the note says instead. If the note gives no other way and the bead cannot be done without the change, park the bead again with a `Blocked: <reason>` note, as "When Things Go Wrong" says.
 3. Claim it atomically, then set its state:
    ```bash
    bd update <id> --claim
@@ -250,7 +254,7 @@ When a check or a test fails at step 8, or the gate fails at step 12, and the fa
 Before exiting, verify your end state is ONE of these three:
 
 - **Handed off:** gate passed, work committed on its feature branch, in `pr` mode pushed with a PR open, bead `in_progress` with `loop=review` (or `loop=rebased` after a rebase) and assigned to `$REVIEWER` with a "Handed to `$REVIEWER` for review" note, the branch left in place, your worktree back on `loop` and clean.
-- **Parked:** bead with `loop=parked` and assigned to `$HUMAN`, with a note that says exactly what blocks it, `main` untouched, your worktree back on `loop` and clean. If a branch with work exists, the work is committed on it and the bead is `in_progress`. For an unclear design or no code written, the bead is `open` and the branch is deleted.
+- **Parked:** bead with `loop=parked` and assigned to `$HUMAN`, with a note that says exactly what blocks it, `main` untouched, your worktree back on `loop` and clean. If a branch with work exists, the work is committed on it and the bead is `in_progress`. If no branch with work exists, the bead is `open` and the branch is deleted. For a proposal, the `Spec change proposed:` note is the newest note.
 - **Blocked on broken main:** work committed on its feature branch, bead `open` with `loop=blocked` and assigned to `$CODER`, a dependency on an open `broken-main` bug bead, a "Blocked by <bug-id>" note, the branch left in place, your worktree back on `loop` and clean.
 
 Any other state means you are NOT done. Go back to the first incomplete step.
@@ -303,14 +307,29 @@ Your session's work is done at the handoff. The bead itself CLOSES only when its
 ## When Things Go Wrong
 
 - **Tests already failing on `$BASE`:** Do not fix them on your branch, and do not park. Follow "Gate fails on `$BASE` (broken main)" in Phase 3.
-- **Bead design is incomplete or unclear:** Park the bead with `$HUMAN` and say why, then delete any branch you created for it. Pick up a different ready bead or EXIT.
+- **The bead leaves a material choice open, or a fact makes a design item wrong or impossible and the way around it is material:** Park the bead with a proposal, so that `$HUMAN` can answer yes or no. First handle the branch:
+  - The branch has work → commit it as a step 7 checkpoint with its `Checkpoint committed:` note. Keep the branch, and keep the status `in_progress`.
+  - The branch has no work → delete it and reopen the bead:
+    ```bash
+    git checkout loop && git branch -D <branch>
+    bd update <id> --status=open
+    ```
+
+  Then write the proposal and park the bead. The proposal must be the last note, because `notify.py` sends only the newest note to `$HUMAN`:
   ```bash
-  bd update <id> --status=open
+  bd note <id> "Spec change proposed: <change> because <evidence>"
+  bd set-state <id> loop=parked --reason "Spec change proposed"
+  bd update <id> --assignee="$HUMAN"
+  git checkout loop    # if the worktree is not on it
+  ```
+  Pick up a different ready bead or EXIT.
+- **Bead design is incomplete or unclear, and you can propose nothing:** Handle the branch as for a proposal, above. Then park the bead with `$HUMAN` and say why. Pick up a different ready bead or EXIT.
+  ```bash
   bd note <id> "Blocked: <reason>"
   bd set-state <id> loop=parked --reason "Design unclear"
   bd update <id> --assignee="$HUMAN"
+  git checkout loop    # if the worktree is not on it
   ```
-  Do not guess your way through an ambiguous spec — the human specs interactively precisely so you never have to.
 - **An external service from the Project section is unavailable** (missing or expired credentials, network failure): work against fixtures or committed data. Write on the bead what you could not test live, and put a clear TODO in the bead notes, not in code comments. Never put credentials in code or in output.
 - **bd command fails with a lock/unavailable error:** the beads DB is single-writer and the human may be using it interactively. Wait a few seconds and retry the same command; only park if it stays down.
 - **You were interrupted mid-bead in a previous session:** Your checkpoint commits and bead notes are the recovery data — Phase 0 tells you how to resume from them.

@@ -13,7 +13,7 @@ Read the bead with `bd show <id> --json`, the project rules in `.loop/project.md
 
 Report what stands between you and a first-time review pass:
 
-1. **Guesses.** Each thing you would have to decide yourself because the bead does not say. Quote the bead text, or say what is absent.
+1. **Guesses.** Each thing you would have to decide yourself because the bead does not say. Quote the bead text, or say what is absent. Mark each guess as material or routine by the rule "Material and routine choices" in `.loop/CODER.md`. If `.loop/CODER.md` does not have the rule yet, read it in `loop/CODER.md` when that file exists. A routine guess is minor.
 2. **Inputs with no stated behavior.** For each input the bead accepts (function arguments, files, command-line arguments), the kinds of input whose handling the bead does not state: wrong type, out of range, malformed, empty, missing, oversized, duplicated, or valid alone but inconsistent with another field.
 3. **Criteria you could not prove.** Each acceptance criterion that is ambiguous, or that no test or command could verify as written. Each rule that must hold for all inputs but is stated or tested with a few examples only.
 4. **Contradictions.** Each place where the bead disagrees with itself, the spec, the code, a dependency bead or `.loop/project.md`. Give the file and line.
