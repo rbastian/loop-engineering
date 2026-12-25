@@ -42,15 +42,16 @@ The `loop` values you set, and what each one means:
 
 | Value | When you set it | Assignee after | Status after |
 |---|---|---|---|
+| `loop=reviewing` | A review round started (Phase 1 step 1) | `$REVIEWER` | `in_progress` |
 | `loop=returned` | Round 1 failed | `$CODER` | `in_progress` |
 | `loop=rebase` | Merge conflict, or PR `CONFLICTING` | `$CODER` | `in_progress` |
 | `loop=merge-wait` | `local` mode, review passed, primary checkout busy | `$REVIEWER` | `in_progress` |
 | `loop=merge` | `pr` mode, review passed | `$HUMAN` | `in_progress` |
 | `loop=accept` | `local` mode, merged and closed | `$HUMAN` | `closed` |
-| `loop=escalated` | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from `$HUMAN` | `$HUMAN` | `in_progress` |
+| `loop=escalated` | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from `$HUMAN`, or in `local` mode a departure from the design that a `Note for $REVIEWER:` explains with a sound reason | `$HUMAN` | `in_progress` |
 | `loop=parked` | The default review method cannot run (Phase 2, "Review not run") | `$HUMAN` | `in_progress` |
 
-The coder sets `coding`, `review`, `rebased` and `blocked`, and parks its own beads with `parked`. The human sets `done`.
+The coder sets `coding`, `review`, `rebased` and `blocked`, and parks its own beads with `parked`. The human sets `done`. In one recovery case, when its Phase 0 finds the branch already merged, the coder sets `done` (`pr` mode) or `accept` (`local` mode) itself.
 
 **bd command fails with a lock/unavailable error:** the beads DB is single-writer and the human may be using it interactively. Wait a few seconds and retry the same command; only park if it stays down.
 
@@ -66,7 +67,8 @@ bd list --assignee="$REVIEWER" --status=in_progress
 - Otherwise take the bead and run `bd show <id>`. Read the routing state with `bd state <id> loop` and `bd state <id> round`, then route, checking these in order:
   - **`local` mode, branch already merged to `main`** (check `git branch --merged main`) → the merge landed but the bookkeeping did not. Finish it: the record-and-close steps of Phase 2, then EXIT.
   - **`merge-wait`** (`local` mode) → the review passed and only the merge is outstanding. Run `git checkout --detach <branch>`, then write `bd note <id> "Review round <n> resumed for merge: <branch> @ $(git rev-parse --short <branch>)"`, with `<n>` as the round. Run the gate (Phase 1 step 6) again on the branch HEAD. Then go to the pass path of Phase 2. Do not write a second `Acceptance evidence:` note, because the session that reviewed the branch wrote it.
-  - **`rebased`** → the coder rebased the branch after a `Rebase needed:` note. Keep the round number as it is, and write no new `Review round <n> started` note. Run `git checkout --detach <branch>`, then write `bd note <id> "Review round <n> resumed after rebase: <branch> @ $(git rev-parse --short <branch>)"`, with `<n>` as the round. Make sure that `git diff "$BASE"...<branch>` still shows what you already reviewed, run the gate again (Phase 1 step 6), and go straight to Phase 2. A rebase is not a new review and never costs the coder a bounce.
+  - **`rebased`** → the coder rebased the branch after a `Rebase needed:` note. Keep the round number as it is, and write no new `Review round <n> started` note. Run `git checkout --detach <branch>`, then write `bd note <id> "Review round <n> resumed after rebase: <branch> @ $(git rev-parse --short <branch>)"`, with `<n>` as the round. Compare the rebased diff with the diff that you reviewed, for example with `git range-diff "$BASE" <reviewed sha> <branch>`, where the reviewed sha is the branch sha in the newest note that recorded the branch for this round. If they differ, for example where a `Rebase conflicts resolved:` note says that the coder resolved conflicts, read only the parts that differ. A blocking problem there takes the normal fail path of the current round in Phase 2. Run the gate again (Phase 1 step 6), and go straight to Phase 2. A rebase is not a new review and never costs the coder a bounce.
+  - **`reviewing`** → an earlier session started this round and ended before an outcome. Route it as a parked review: the round in `bd state <id> round` is the round that did not finish. Run that round again with the same number. Do not run `bd set-state <id> round`. Write the same `Review round <n> restarted:` note as for `parked` below instead of a new started note, run `git checkout --detach <branch>`, and do Phase 1 steps 2 to 6.
   - **`parked`** → you parked this bead with a `Review not run:` note, and `$HUMAN` assigned it back to you. The round in `bd state <id> round` is the round that did not run, because Phase 1 step 1 set it. Run that round again with the same number. Do not run `bd set-state <id> round`. Write `bd note <id> "Review round <n> restarted: <branch> @ $(git rev-parse --short <branch>)"` instead of a new started note, run `git checkout --detach <branch>`, and do Phase 1 steps 2 to 6. Never set `loop=review` for this resume, because Phase 1 adds one to the round for `review`.
   - **`escalated`** → `$HUMAN` gave the escalated bead back to you with a decision, from the terminal or from Telegram. Read the newest note from `$HUMAN`: the newest note that starts with `Decision from $HUMAN`. Keep the round. Do not run `bd set-state <id> round`. Write `bd note <id> "Review round <n> resumed after decision from $HUMAN: <branch> @ $(git rev-parse --short <branch>)"`, with `<n>` as the round. Then check these in order:
     - **The decision asks for code changes** → you do not code. Write `bd note <id> "Routed to $CODER: the decision from $HUMAN needs code changes"` and run `bd update <id> --assignee="$CODER"`. Leave `loop=escalated`, so that the coder resumes the bead from `escalated` and reads the same decision note. EXIT.
@@ -82,15 +84,17 @@ If more than one bead is assigned to you, take the oldest and leave the rest; th
 
 The round number `<n>` is the value of `bd state <id> round` plus one. No value counts as 0. Round 1 is the first review, and round 2 follows a bounce. A failed round 2 escalates to `$HUMAN` (see Phase 2), so there is no round 3 unless `$HUMAN` resumes the bead. A resume by `$CODER` after an escalation sets the round back to 0. A resume by you after an escalation keeps the round (Phase 0).
 
-1. Record the round in the state, then in the notes, then check the branch out:
+1. Record the round in the state, mark the review as running, then write the note, then check the branch out:
    ```bash
    bd set-state <id> round=<n> --reason "Review round <n> started"
+   bd set-state <id> loop=reviewing --reason "Review round <n> started"
    bd note <id> "Review round <n> started: <branch> @ $(git rev-parse --short <branch>)"
    git checkout --detach <branch>
    ```
-2. Read `bd show <id>` in full: description, **design**, acceptance criteria, and every one of the coder's notes — including any `Declined /simplify findings:` and, in round 2, the `Disputed finding:` notes. In `pr` mode, find the PR number in the `PR opened:` note and read the PR with `gh pr view <number> --comments`.
+   If the session ends before an outcome, the bead stays in `loop=reviewing`, and Phase 0 runs the same round again. A crash between the two `bd set-state` commands still adds a round.
+2. Read `bd show <id>` in full: description, **design**, acceptance criteria, and every one of the coder's notes — including any `Declined /simplify findings:`, any `Note for $REVIEWER:` and, in round 2, the `Disputed finding:` notes. Judge a `Note for $REVIEWER:` on its merits, as you judge a `Disputed finding:` note. It never replaces your own check. In `pr` mode, find the PR number in the `PR opened:` note and read the PR with `gh pr view <number> --comments`.
 3. Read the change: `git diff "$BASE"...<branch>` and `git log "$BASE"..<branch> --oneline`. In `pr` mode, also confirm that `gh pr view <number> --json headRefOid` names the same commit as `git rev-parse <branch>`. If it does not, the coder did not push the reviewed code: treat it as a blocking finding.
-4. **Check the spec yourself.** Walk every item in the design field — especially its trap list: what had to move with the change, which tests deliberately encode old intent, what must NOT change — and confirm the diff honours each one. Confirm new behaviour got tests, and that no test was deleted, skipped or weakened to make the gate pass.
+4. **Check the spec yourself.** Walk every item in the design field — especially its trap list: what had to move with the change, which tests deliberately encode old intent, what must NOT change — and confirm the diff honours each one. Confirm new behaviour got tests where the project has a test harness for the changed file, and that no test was deleted, skipped or weakened to make the gate pass.
 
    Then go through the acceptance criteria one by one, and find the evidence for each yourself: a test that covers the case and passes in your gate run (step 6), a command that you run, or a line of the diff that you read. The coder's note alone is not evidence that a criterion is verified. Give each criterion one of three outcomes:
    - **verified**: you checked it. Name how: a test name, a command, or a file and line.
@@ -115,7 +119,14 @@ The round number `<n>` is the value of `bd state <id> round` plus one. No value 
 
 The gate is cheap and runs last on purpose: a failing gate is blocking on its own, but you get one bounce, so you want every finding in it. Read the code even when you already know the gate will fail.
 
-**Blocking** — any one of these bounces the bead: a correctness bug, a departure from the description, design or acceptance criteria, an acceptance criterion that is not verified (step 4), a violated trap-list item, a deleted/skipped/weakened test, new behaviour with no test, a failing gate, code in the diff that kills processes by name, pattern or port (in tests, fixtures and scripts too, because the gate runs on the same machine as the loops), a change to code, comments or documentation that the bead does not need, such as rewording, reformatting or restyling unrelated lines, or in `pr` mode a PR head that is not the reviewed commit. The finding names the unrelated lines, so that the coder can revert them.
+**Blocking** — any one of these bounces the bead: a correctness bug, a departure from the description, design or acceptance criteria (see "Departures from the design" below), an acceptance criterion that is not verified (step 4), a violated trap-list item, a deleted/skipped/weakened test, new behaviour with no test (except in a file that no test covers, see below), a failing gate, code in the diff that kills processes by name, pattern or port (in tests, fixtures and scripts too, because the gate runs on the same machine as the loops), a change to code, comments or documentation that the bead does not need, such as rewording, reformatting or restyling unrelated lines, or in `pr` mode a PR head that is not the reviewed commit. The finding names the unrelated lines, so that the coder can revert them.
+
+A test is required where the project has a test harness for the changed file. Where the Project section says that no test covers a file, the coder records a manual check in an `Acceptance <k>:` note, and the reviewer applies the Project section's review checks for that file and does not raise "new behaviour with no test".
+
+**Departures from the design.** A departure that no `Note for $REVIEWER:` explains is a blocking finding. A departure that the coder explains in a `Note for $REVIEWER:` is judged like this:
+- The reason is unsound → a blocking finding, as for any departure.
+- The reason is sound, `pr` mode → not blocking. Pass the bead, and name the departure first: under `### Departures from the design` in the PR comment, and at the start of the `Review summary:` note.
+- The reason is sound, `local` mode → do not merge. Escalate the bead to `$HUMAN` without a bounce by "Sound departure in `local` mode → escalate to the human" in Phase 2. If other blocking findings remain, take the fail path of the round instead.
 
 **Everything else is non-blocking**: style, naming, a tidier shape inside the lines that the bead needs. It goes in one note for `$HUMAN` to triage — `bd note <id> "Non-blocking review findings: ..."` — whatever the outcome below. Findings are never filed as beads, the same rule that governs the coder's declined `/simplify` findings.
 
@@ -125,7 +136,7 @@ In round 2, a finding the coder answered with a `Disputed finding:` note is judg
 
 Exactly one of these ends your session.
 
-In `pr` mode, each path below posts a Markdown comment on the PR. Pass the body with `--body-file -` and a quoted heredoc (`<<'EOF'`). The shell expands nothing inside it, so backticks, `$` and quotes reach GitHub unchanged. Type your name, the round, the sha and every other value into the text yourself. Put code names in backticks. Leave `### Blocking findings` out on a pass. The bead notes stay plain text, word for word as below.
+In `pr` mode, each path below posts a Markdown comment on the PR. Pass the body with `--body-file -` and a quoted heredoc (`<<'EOF'`). The shell expands nothing inside it, so backticks, `$` and quotes reach GitHub unchanged. Type your name, the round, the sha and every other value into the text yourself. Put code names in backticks. Leave `### Blocking findings` out on a pass. Include `### Departures from the design` only on a pass in `pr` mode with a departure that you found sound. The bead notes stay plain text, word for word as below.
 
 #### Pass in `pr` mode → ready for the human to merge
 
@@ -142,6 +153,10 @@ gh pr view <number> --json state,mergeable
   ## Review by <reviewer>: passed (round <n>)
 
   <method>: <k> findings (<b> blocking). Gate: passed on `<sha>`, <t> tests.
+
+  ### Departures from the design
+
+  - <departure and the coder's reason>. Leave this section out when there is no departure.
 
   ### Checked
 
@@ -165,11 +180,13 @@ gh pr view <number> --json state,mergeable
   git checkout --detach "$BASE"
   ```
 
+On a pass with a sound departure, the `Review summary:` note names the departure first: `Review summary: Departure from the design: <departure and the coder's reason>. <method>: <k> findings (<b> blocking). ...`.
+
 Use `gh pr comment`, not `gh pr review --approve`: the agents act as the account in `GITHUB_ACCOUNT`, usually the human's own account, and GitHub does not let an account approve its own PR. The approval and the merge are `$HUMAN`'s. The bead stays `in_progress` until the PR merges. The state `loop=merge` puts the bead in the human's merge queue (`bd list --label loop:merge`). The human approves and merges the PR, then runs `bd close <id>` and `bd set-state <id> loop=done`. A dependent bead becomes ready only after that close, because its code is not on `main` before the merge. EXIT.
 
 #### Pass in `local` mode → merge
 
-Gate first: if you have not already run the gate **in this session** on the exact HEAD you are about to merge, run it now. Then write the evidence note before the merge preconditions, so that a `merge-wait` session finds it:
+If Phase 1 found a departure from the design with a sound reason, do not merge: go to "Sound departure in `local` mode → escalate to the human" below. Otherwise, gate first: if you have not already run the gate **in this session** on the exact HEAD you are about to merge, run it now. Then write the evidence note before the merge preconditions, so that a `merge-wait` session finds it:
 
 ```bash
 bd note <id> "Acceptance evidence: <one entry per criterion, as in Phase 1 step 4>"
@@ -310,6 +327,20 @@ EOF
 
 Status stays `in_progress`, the bead is unmerged, `main` is untouched. EXIT.
 
+#### Sound departure in `local` mode → escalate to the human
+
+Use this path in `local` mode when the only finding that stops the merge is a departure from the design that the coder explains in a `Note for $REVIEWER:` with a reason that you find sound. The departure is `$HUMAN`'s to accept, and it does not cost the coder a bounce:
+
+```bash
+bd note <id> "Acceptance evidence: <one entry per criterion, as in Phase 1 step 4>"
+bd note <id> "Escalated to $HUMAN after review round <n>: decision needed on departure from the design: <summary>"
+bd set-state <id> loop=escalated --reason "Decision needed on departure from the design"
+bd update <id> --assignee="$HUMAN"
+git checkout --detach main
+```
+
+Do not write a `Review round <n> failed:` note, so that `metrics.py` does not count a sound departure as a review return. Do not change the round. Status stays `in_progress`, the bead is unmerged, `main` is untouched. EXIT.
+
 #### Review not run → park to the human
 
 Use this path when the default method of Phase 1 step 5 cannot run. You did not review the branch, so you neither pass nor fail it:
@@ -332,7 +363,7 @@ Before exiting, verify your end state is ONE of these eight:
 - **Awaiting merge (`local` mode):** review passed, because the primary checkout was busy. The `Acceptance evidence:` note is written. The bead is `in_progress` with `loop=merge-wait`, still assigned to you, with a "Review passed, awaiting merge" note. `run.sh` holds the next reviewer session until the primary is clean.
 - **Rebase needed:** merge aborted or PR conflicting, `Rebase needed:` note written, bead `in_progress` with `loop=rebase` and assigned to `$CODER`, round unchanged.
 - **Bounced:** round 1, `Acceptance evidence:` note written, one note per blocking finding, `Returned to $CODER after review round 1`, bead `in_progress` with `loop=returned` and assigned to `$CODER`.
-- **Escalated:** round 2 or later, `Acceptance evidence:` note written, findings noted, `Escalated to $HUMAN after review round <n>`, bead `in_progress` with `loop=escalated` and assigned to `$HUMAN`.
+- **Escalated:** round 2 or later, `Acceptance evidence:` note written, findings noted, `Escalated to $HUMAN after review round <n>`, bead `in_progress` with `loop=escalated` and assigned to `$HUMAN`. In `local` mode, a sound departure from the design escalates the same way in any round, with the `Escalated to $HUMAN after review round <n>: decision needed on departure from the design` note, no `Review round <n> failed:` note and the round unchanged.
 - **Decision routed to the coder:** the decision from `$HUMAN` asks for code changes, `Review round <n> resumed after decision from $HUMAN` and `Routed to $CODER: the decision from $HUMAN needs code changes` notes written, bead `in_progress` with `loop=escalated` and assigned to `$CODER`, round unchanged.
 - **Parked:** the default method could not run, `Review not run: <error>` note written, bead `in_progress` with `loop=parked` and assigned to `$HUMAN`, round unchanged, your worktree detached at `$BASE`.
 

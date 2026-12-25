@@ -51,7 +51,7 @@ The PR description and the review comments are structured Markdown. Each body go
 - [ ] 2. A live PR shows the layout (not checked: no network in the test run)
 ```
 
-The reviewer posts one comment for each pass, round 1 fail and escalation. The heading names the outcome and the round: `passed`, `changes needed` or `escalated to <human>`. A short block gives the method, the finding counts and the gate result. Then come `### Blocking findings` (a numbered list, left out on a pass), `### Checked`, `### Non-blocking findings` and `### Acceptance evidence` as a table:
+The reviewer posts one comment for each pass, round 1 fail and escalation. The heading names the outcome and the round: `passed`, `changes needed` or `escalated to <human>`. A short block gives the method, the finding counts and the gate result. Then come `### Blocking findings` (a numbered list, left out on a pass), `### Departures from the design` (only on a pass with a departure that the reviewer found sound), `### Checked`, `### Non-blocking findings` and `### Acceptance evidence` as a table:
 
 ```markdown
 ## Review by Alice: changes needed (round 1)
@@ -97,24 +97,25 @@ This table is the one source for the `loop` values. `CODER.md` and `REVIEWER.md`
 |---|---|---|---|---|
 | `coding` | coder | The coder sets it at claim (Phase 1 step 3). When the coder resumes a bead in state `parked`, `escalated` or `blocked`, the coder also sets it. A bead in state `returned` or `rebase` keeps that state until the handoff at step 14. | coder | `in_progress` |
 | `review` | coder | At handoff (step 14) after new work or after it addresses review findings | reviewer | `in_progress` |
-| `rebased` | coder | At handoff after a rebase only | reviewer | `in_progress` |
+| `rebased` | coder | At handoff after a rebase only, with any conflicts that the coder resolved in it | reviewer | `in_progress` |
+| `reviewing` | reviewer | A review round started (Phase 1 step 1), after the reviewer sets the round | reviewer | `in_progress` |
 | `returned` | reviewer | Round 1 failed | coder | `in_progress` |
 | `rebase` | reviewer | Merge conflict, or pull request `CONFLICTING` | coder | `in_progress` |
 | `merge-wait` | reviewer | `local` mode, review passed, primary checkout busy | reviewer | `in_progress` |
 | `merge` | reviewer | `pr` mode, review passed | human | `in_progress` |
-| `accept` | reviewer | `local` mode, merged and closed | human | `closed` |
-| `escalated` | reviewer | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from the human | human | `in_progress` |
-| `parked` | coder or reviewer | The coder: gate fails twice at step 12, push or `gh` fails at step 13, no code written at step 10, or design unclear. The reviewer: Review not run, because its default review method cannot run. | human | If a branch with work exists, use `in_progress`. For no code written or an unclear design, use `open` with the branch deleted. |
+| `accept` | reviewer, or coder in recovery | `local` mode, merged and closed. In one recovery case the coder sets it: its Phase 0 finds the branch already merged to `main`. | human | `closed` |
+| `escalated` | reviewer | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from the human, or in `local` mode a departure from the design that a "Note for <reviewer>:" explains with a sound reason | human | `in_progress` |
+| `parked` | coder or reviewer | The coder: gate fails twice at step 12, push or `gh` fails at step 13, no code written at step 10, design unclear, or a rebase conflict that needs a design decision. The reviewer: Review not run, because its default review method cannot run. | human | If a branch with work exists, use `in_progress`. For no code written or an unclear design, use `open` with the branch deleted. |
 | `blocked` | coder | Gate fails on `main` (broken main), beside the dependency on the `broken-main` bug bead | coder | `open` |
-| `done` | human | After the merge and `bd close` in `pr` mode, or after acceptance in `local` mode | unchanged | `closed` |
+| `done` | human, or coder in recovery | After the merge and `bd close` in `pr` mode, or after acceptance in `local` mode. In one recovery case the coder sets it: its Phase 0 finds the pull request already merged. | unchanged | `closed` |
 
 The `round` dimension follows these rules:
 
-1. When the reviewer takes a bead in state `review`, it sets `round=<n>` with n = round + 1. It writes the "Review round <n> started" note.
-2. When the reviewer takes a bead in state `rebased`, it keeps the round. It writes a "Review round <n> resumed after rebase" note. It makes sure that the diff still shows what it reviewed, runs the gate again and goes to the outcome. It writes no new "started" note.
+1. When the reviewer takes a bead in state `review`, it sets `round=<n>` with n = round + 1, then sets `loop=reviewing`. It writes the "Review round <n> started" note.
+2. When the reviewer takes a bead in state `rebased`, it keeps the round. It writes a "Review round <n> resumed after rebase" note. If the rebased diff differs from the reviewed diff, for example where a "Rebase conflicts resolved:" note says that the coder resolved conflicts, it reads only the parts that differ. A blocking problem there takes the normal fail path of the current round. It runs the gate again and goes to the outcome. It writes no new "started" note.
 3. A failed round 1 sets `loop=returned`. A failed round 2 or later sets `loop=escalated`.
 4. When the coder resumes a bead from `escalated`, it sets `round=0`, so that the next review is round 1 with one bounce available. No other resume resets the round.
-5. When the reviewer resumes a bead from `parked`, it keeps the round, because the round did not run. It writes a "Review round <n> restarted" note instead of a new "started" note.
+5. When the reviewer resumes a bead from `parked`, it keeps the round, because the round did not run. It writes a "Review round <n> restarted" note instead of a new "started" note. A bead in state `reviewing` at the start of a reviewer session had a round that ended before an outcome, for example in a crash. The reviewer resumes it the same way. A crash between the two `bd set-state` commands of the round start still adds a round.
 6. When the reviewer resumes a bead from `escalated`, it keeps the round. It writes a "Review round <n> resumed after decision from <human>" note. If the branch did not change, it runs only the gate and judges the findings of the escalated round by the decision. If the branch changed, it runs a full round with the same number. If the decision asks for code changes, it assigns the bead to the coder and leaves `loop=escalated`.
 
 A parked or escalated bead goes to the human, so `run.sh` does not wake the coder for it. To resume it, add a note that tells the coder what to do, then run `bd update <id> --assignee=<coder>`. The coder reads your newest note, sets `loop=coding` and continues. A parked bead with status `open` becomes ready and goes through Phase 1, which reuses an existing `feat/` branch.
@@ -699,6 +700,10 @@ Then exclude `.loop` from ruff, as in step 3 of [Install in a project](#install-
 - The coder implements and the reviewer reviews. In `pr` mode the human approves and merges. In `local` mode the reviewer merges and the human accepts.
 - The reviewer's default method always runs on every branch: the `/code-review` skill at high effort on `claude`, `codex exec review` on `codex`, or `freehand-review` on `freehand`. The Project section only adds checks to it. The `Review summary:` note gives the number of findings that the default method returned.
 - The reviewer checks each acceptance criterion itself. A coder's note alone is not evidence. Before the `Review summary:` note, the reviewer writes one `Acceptance evidence:` note, with one entry per criterion. Each entry is verified, trusted or not verified. A verified entry names the test, command or line that supports it. If the reviewer cannot repeat the check, a trusted entry names the coder's note that reports the result. A criterion that is not verified is a blocking finding. In `pr` mode the pull request comment carries the same list as a table, one row per criterion.
+- The coder reads the acceptance criteria with the description and the design. For each criterion that it checks by a means the reviewer cannot repeat, it writes an "Acceptance <k>:" note with what it ran and the result. The reviewer names that note in a trusted entry.
+- A test is required where the project has a test harness for the changed file. The Project section names the files that no test covers. For those files, the coder records a manual check in an "Acceptance <k>:" note, and the reviewer applies the Project section's review checks and does not raise "new behaviour with no test".
+- At handoff the coder can write one "Note for <reviewer>:" note, for a fact that the diff cannot give: a deliberate departure from the design and its reason, a criterion that was hard to check, or a risk. It is not a summary. The reviewer judges it on its merits. A departure with no note is blocking. A departure with an unsound reason is blocking. A departure with a sound reason passes in `pr` mode, named first under `### Departures from the design` in the comment and in the `Review summary:` note. In `local` mode the reviewer does not merge it. It escalates the bead to the human without a bounce and writes no "Review round <n> failed:" note.
+- If a rebase conflicts, the coder resolves the conflicts, runs the gate, writes a "Rebase conflicts resolved: <files>" note and hands the bead back as `rebased`. If a conflict needs a design decision, the coder aborts the rebase and parks the bead.
 - If the reviewer finds a blocking problem, it returns the bead to the coder once. After a second failed round, it escalates the bead to the human.
 - The human has these queues. Each queue is a `loop` state label, and `bd list --label <label>` lists it. The `loop:accept` beads are closed, so list that queue with `bd list --label loop:accept --status=closed`:
   - `loop:merge` (`pr` mode): reviewed pull requests that wait for approval and merge. After the merge, run `bd close <id>` and `bd set-state <id> loop=done`.

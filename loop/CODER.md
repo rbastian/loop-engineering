@@ -20,7 +20,7 @@ Then review it:
 bd show <id>
 ```
 
-The bead's description and design fields contain all the context you need for implementation.
+The bead's description, design and acceptance criteria contain all the context you need for implementation.
 
 The `.loop/` directory holds the loop scripts and prompts. Do not change it in a bead unless the bead tells you to.
 
@@ -52,11 +52,13 @@ The `loop` values you set, and what each one means:
 |---|---|---|---|
 | `loop=coding` | At claim, and when you resume a bead in state `parked`, `escalated` or `blocked` | `$CODER` | `in_progress` |
 | `loop=review` | At handoff (step 14) after new work or after you address review findings | `$REVIEWER` | `in_progress` |
-| `loop=rebased` | At handoff (step 14) after a rebase only | `$REVIEWER` | `in_progress` |
-| `loop=parked` | Gate fails twice (step 12), push or `gh` fails (step 13), no code written (step 10), design unclear | `$HUMAN` | `in_progress` when a branch with work exists, `open` with the branch deleted otherwise |
+| `loop=rebased` | At handoff (step 14) after a rebase only, with any conflicts that you resolved in it | `$REVIEWER` | `in_progress` |
+| `loop=parked` | Gate fails twice (step 12), push or `gh` fails (step 13), no code written (step 10), design unclear, a rebase conflict that needs a design decision (Phase 0) | `$HUMAN` | `in_progress` when a branch with work exists, `open` with the branch deleted otherwise |
 | `loop=blocked` | Gate fails on `$BASE` (broken main) | `$CODER` | `open` |
+| `loop=done` | Recovery only: Phase 0 finds the branch already merged, `pr` mode | unchanged | `closed` |
+| `loop=accept` | Recovery only: Phase 0 finds the branch already merged, `local` mode | `$HUMAN` | `closed` |
 
-The reviewer sets the other values (`returned`, `rebase`, `merge-wait`, `merge`, `accept`, `escalated`), and the human sets `done`. A parked bead goes to `$HUMAN`, so `run.sh` does not wake you for it, and you are free to take the next ready bead.
+The reviewer sets the other values (`reviewing`, `returned`, `rebase`, `merge-wait`, `merge`, `accept`, `escalated`), and the human sets `done`. You set `done` or `accept` only in the recovery case of Phase 0, a branch that is already merged. A parked bead goes to `$HUMAN`, so `run.sh` does not wake you for it, and you are free to take the next ready bead.
 
 Your workflow has four phases. Always start with Phase 0.
 
@@ -71,20 +73,42 @@ bd list --assignee="$CODER" --status=in_progress
 - If **nothing** is in progress → go to Phase 1.
 - If a bead is in progress, you MUST resume it instead of picking up new work. Run `bd show <id>`. The notes are an append-only log, so they still hold the branch name, every checkpoint SHA and any PR number. Then read the routing state with `bd state <id> loop`, and route on that value:
   - **`returned`** → the reviewer bounced the bead. Leave the state at `returned` until the handoff at step 14, so that a session that crashes here still knows why the bead came back. Check the branch out. If your worktree is already on it with uncommitted changes, an earlier session crashed here: commit the crash-recovery checkpoint first. Get the round with `bd state <id> round`. Address every `Review round <round> failed:` finding, and only those. `Non-blocking review findings:` are for `$HUMAN` to triage. Then do Phase 2 again and run the gate again (step 12). Write `bd note <id> "Review round <n> addressed: $(git rev-parse --short HEAD)"`, with `<n>` as the round. Hand the bead back at step 13. If you think that a finding is wrong, do not change the code. Write the reason in `bd note <id> "Disputed finding: <why>"`. The reviewer judges it on its merits in the next round.
-  - **`rebase`** → `$BASE` moved under your branch. Leave the state at `rebase` until the handoff at step 14, so that a session that crashes here still hands the bead back as a rebase. Check the branch out. If `git status` shows a rebase in progress, an earlier session crashed here: run `git rebase --abort` first. Then run `git rebase "$BASE"`, run the gate again (step 12), and hand the bead back at step 13. In `pr` mode, step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`. A rebase is not a review round.
+  - **`rebase`** → `$BASE` moved under your branch. Leave the state at `rebase` until the handoff at step 14, so that a session that crashes here still hands the bead back as a rebase. Check the branch out. If `git status` shows a rebase in progress, an earlier session crashed here: run `git rebase --abort` first. Then run `git rebase "$BASE"`. If it stops on conflicts, resolve them, `git add` the files and `git rebase --continue`. If you cannot resolve a conflict without a design decision, run `git rebase --abort` and park the bead with `$HUMAN`, then EXIT:
+    ```bash
+    bd note <id> "Rebase conflict needs a design decision: <files>"
+    bd set-state <id> loop=parked --reason "Rebase conflict needs a design decision"
+    bd update <id> --assignee="$HUMAN"
+    git checkout loop
+    ```
+    The bead stays `in_progress`, and the branch stays in place. Otherwise run the gate again (step 12). If you resolved conflicts, write `bd note <id> "Rebase conflicts resolved: <files>"`. Then hand the bead back at step 13. In `pr` mode, step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`. A rebase is not a review round.
   - **`parked`** or **`escalated`** → `$HUMAN` resumed the bead and gave it back to you. Read the newest note from `$HUMAN` and do what it says. Run `bd set-state <id> loop=coding --reason "Resumed by $HUMAN"`. From `escalated` only, also run `bd set-state <id> round=0 --reason "Resumed by $HUMAN after escalation"`, so that the next review is round 1 again. Then continue with the git checks below.
   - **`coding`, no value, or any other value** → continue with the git checks below.
 
   The git checks, in this order:
   - **Your worktree is on a `feat/` branch** (you crashed mid-bead) → that is the bead. Commit the crash-recovery checkpoint and continue from the matching phase below.
-  - **Branch already merged** → the bead landed already; `bd close <id>`, delete the branch, and EXIT. In `local` mode, check with `git branch --merged main`. In `pr` mode, check with `gh pr view <branch> --json state` (state `MERGED`).
+  - **Branch already merged** → the bead landed already. Finish its bookkeeping, delete the local branch, and EXIT.
+    - `pr` mode: `gh pr view <branch> --json state,number` prints state `MERGED`:
+      ```bash
+      bd note <id> "Closed: PR #<number> already merged"
+      bd close <id>
+      bd set-state <id> loop=done --reason "PR already merged"
+      git checkout loop && git branch -D <branch>
+      ```
+    - `local` mode: `git branch --merged main` lists the branch:
+      ```bash
+      bd note <id> "Closed: <branch> already merged to main"
+      bd close <id>
+      bd set-state <id> loop=accept --reason "Already merged"
+      bd update <id> --assignee="$HUMAN"
+      git checkout loop && git branch -D <branch>
+      ```
   - **Branch exists, unmerged** → check it out, run `git log "$BASE"..HEAD` and `git diff` to see how far you got, and continue from the matching phase.
   - **No branch found** → start the bead from scratch at Phase 1 step 4.
 
 ### Phase 1 — Implement
 
 1. Run `bd ready --assignee="$CODER"` to find the highest-priority unblocked bead.
-2. Run `bd show <id>` to review the bead details, design, and dependencies. If `bd state <id> loop` prints `parked` or `blocked`, the bead came back to you. If it prints `parked`, read the newest note from `$HUMAN` and do what it says.
+2. Run `bd show <id>` to review the bead details, design, acceptance criteria, and dependencies. If `bd state <id> loop` prints `parked` or `blocked`, the bead came back to you. If it prints `parked`, read the newest note from `$HUMAN` and do what it says.
 3. Claim it atomically, then set its state:
    ```bash
    bd update <id> --claim
@@ -95,7 +119,7 @@ bd list --assignee="$CODER" --status=in_progress
 
    If a `feat/` branch for this bead already exists (for example, it was blocked on a broken main), do not create a new one. Check it out, `git rebase "$BASE"`, and continue as Phase 0's "Branch exists, unmerged" says.
 5. **Write tests FIRST** before implementing (Test-Driven Development).
-6. Implement and get tests passing.
+6. Implement and get tests passing. For each acceptance criterion that you check by a means the reviewer cannot repeat, for example a manual run that needs herdr or the real network, write `bd note <id> "Acceptance <k>: <what was run and the result>"`, with `<k>` as the criterion number from the bead.
 7. **Commit checkpoint:** `git add <files> && git commit -m "wip: <description> [<bead-id>]"` — saves your work in case the session drops.
    → `bd note <id> "Checkpoint committed: $(git rev-parse --short HEAD)"`
 
@@ -174,14 +198,14 @@ bd list --assignee="$CODER" --status=in_progress
       git checkout loop
       ```
       The bead stays `in_progress`, and the branch stays in place.
-14. **Hand the bead to the reviewer:**
+14. **Hand the bead to the reviewer.** If the reviewer needs a fact that the diff cannot give, first write one note for the reviewer: `bd note <id> "Note for $REVIEWER: <what and why>"`. It is for a deliberate departure from the design and its reason, a criterion that was hard to check, or a risk. It is not a summary of the change. The reviewer judges it on its merits, and it never replaces the reviewer's own check. A departure from the design with no note is a blocking finding. Then:
     ```bash
     bd note <id> "Handed to $REVIEWER for review: <branch> @ $(git rev-parse --short HEAD)"
     bd set-state <id> loop=review --reason "Handed to $REVIEWER"    # after a rebase: loop=rebased
     bd update <id> --assignee="$REVIEWER"
     git checkout loop
     ```
-    Set `loop=rebased` only when the bead is in state `rebase` and the branch changed by nothing but the rebase. In every other case, set `loop=review`. The reviewer starts a new round for `review` and keeps the round number for `rebased`.
+    Set `loop=rebased` only when the bead is in state `rebase` and the branch changed by nothing but the rebase. Conflicts that you resolved in the rebase still count as the rebase. In every other case, set `loop=review`. The reviewer starts a new round for `review` and keeps the round number for `rebased`.
 
     The bead stays `in_progress` — it belongs to the reviewer now, not to you. **Keep the feature branch**: the reviewer reads it, and in `local` mode merges and deletes it. If it is bounced back, your next Phase 0 picks it up.
 15. EXIT. **Do NOT start another bead.**
@@ -256,10 +280,11 @@ You act as the account in `GITHUB_ACCOUNT`. `run.sh` exports its token as `GH_TO
 A bead is **not complete** until ALL of the following are true:
 
 - [ ] Tests are written FIRST (before implementation)
-- [ ] Implementation is 100% complete per the bead description and design
+- [ ] Implementation is 100% complete per the bead description, design and acceptance criteria
 - [ ] All existing tests pass — no skips added to make them pass
 - [ ] Broken tests are fixed to reflect the new behavior
-- [ ] New test coverage is added for any new code (when applicable)
+- [ ] New test coverage is added for any new code. A test is required where the project has a test harness for the changed file. Where the Project section says that no test covers a file, the coder records a manual check in an `Acceptance <k>:` note, and the reviewer applies the Project section's review checks for that file and does not raise "new behaviour with no test".
+- [ ] An `Acceptance <k>:` note is written for each acceptance criterion that you checked by a means the reviewer cannot repeat
 - [ ] Code has been reviewed and simplified (`/simplify` on `claude`/`fw`, or the Phase 2 diff review pass on `codex`/`agy`/`freehand`)
 - [ ] The project gate passes on the code you hand over
 - [ ] In `pr` mode, the branch is pushed and its PR is open

@@ -51,7 +51,7 @@ The diagram shows the default `pr` mode. In `local` mode, the reviewer merges pa
 
 Each agent has its own Git worktree: a separate checkout sharing the repository's Git history. Both loops use the same `run.sh`, with different names and role prompts. The assignee determines who picks up a bead. The [`loop` and `round` states](loop/README.md#routing-state) track where it is in the workflow, and notes record decisions and evidence.
 
-The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage.
+The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage. Before the review, the coder can explain a deliberate departure from the design in a "Note for <reviewer>:" note. If the reviewer finds the reason sound, the departure does not cost a bounce: in `pr` mode the review passes and names it first, and in `local` mode the bead goes to the human for a decision instead of a merge.
 
 See the [operating guide](loop/README.md#rules-of-engagement) and [reviewer prompt](loop/REVIEWER.md) for the full review protocol.
 

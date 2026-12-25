@@ -73,4 +73,6 @@ uv run ruff format --check . && uv run ruff check . && uv run pytest -q
 
 The reviewer always runs the default method for its engine. List here only the checks that add to it, chosen by the files that the branch changes.
 
+{{Name the files that no test covers, for example scripts with no test harness, or write "None". For those files, the coder records a manual check in an `Acceptance <k>:` note, and the reviewer applies the checks below instead of asking for a test}}.
+
 {{List the extra review checks for each kind of change, or write "None"}}.
