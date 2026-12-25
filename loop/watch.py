@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from watcher import classify as _classify_mod
+from watcher import events as shared
 from watcher import pricing as _pricing
 from watcher.classify import (  # noqa: F401  re-exported for the tests
     AGY_EXIT_RE,
@@ -57,7 +58,9 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     _targets,
     classify_command,
 )
+from watcher.core import fold
 from watcher.pricing import EFFORT_SUFFIX, MODEL_SUFFIX  # noqa: F401
+from watcher.reporters import REPORTERS, reporter_for
 
 LOG_DIR = Path(os.environ.get("LOOP_LOG_DIR", "/tmp/loop-sessions"))
 # The loop being watched. Resolved once, by main, from --agent or LOG_DIR.
@@ -367,9 +370,9 @@ class Session:
         # Whether any closing event was read, and the moment of the last one.
         self.closed = False
         self.result_at = None
-        # The sum of num_turns over Claude's result events, each of which
-        # counts only its own turn.
-        self.result_turns = 0
+        # The reader of this log's raw events, for an engine in REPORTERS.
+        # Built at the first line it reads, and dropped by a session line.
+        self.reporter = None
 
     # The harness of each engine, for `label`: the agent CLI that wrote the
     # log, then @<provider> when the requests go to a provider that is not the
@@ -447,11 +450,6 @@ class Session:
         """Our own clock, for the events that carry none of their own."""
         return None if self.timeless else datetime.now().astimezone()
 
-    @property
-    def turn_count(self) -> int:
-        """The turns to report: the results' own count once one has arrived."""
-        return self.result_turns or self.turns
-
     def elapsed(self) -> str:
         """From the start to the last closing event, else to the last event
         read. Bookkeeping written after the result does not count."""
@@ -479,7 +477,7 @@ class Session:
             cost = "session cost at end"
         ctx = " \u00b7 ".join(ctx_parts(self.context, self.cached, self.inputs))
         return (
-            f"{self.elapsed()} \u00b7 {self.turn_count} turns \u00b7 {self.tools} tools"
+            f"{self.elapsed()} \u00b7 {self.turns} turns \u00b7 {self.tools} tools"
             f" \u00b7 {self.output / 1000:.1f}k out \u00b7 {self.thinking / 1000:.1f}k think"
             f" \u00b7 {ctx}"
             f" \u00b7 {cost} \u00b7 {watcher_cost()}"
@@ -834,40 +832,13 @@ def status_tick() -> None:
 
 
 def close(event: dict) -> None:
-    """Fold a session's closing result event into SESSION and into COSTS.
+    """Fold a Claude or fw closing result event into SESSION and COSTS.
 
-    This is the only event that reports what the session cost, and the first
-    one closes the session, whatever follows it (`Session.finished`). Three
-    readings come off it:
-
-    * total_cost_usd, stored against the log in COSTS, which explains why it
-      is written there rather than added.
-    * modelUsage outputTokens, which corrects the footer's `k out`. The
-      assistant events report output that is hundreds against the result's
-      tens of thousands, so the counter was wrong until this arrived.
-    * num_turns, added up into `result_turns`: each result counts only its
-      own turn, while total_cost_usd already covers the whole session.
-    The finish time is not read here: `track` takes it from the last
-    timestamped event for both engines' closing events.
+    Kept for its callers: `track` already sends this event, like any other
+    line of such a log, through the session's reporter, without printing.
     """
-    usage = {
-        model: tokens
-        for model, tokens in (event.get("modelUsage") or {}).items()
-        if isinstance(tokens, dict)
-    }
-    if SESSION.engine in ESTIMATED:
-        # An fw session runs Claude Code, but its figure is wrong: see UNPRICED.
-        estimate_session(ESTIMATED[SESSION.engine][0], usage)
-    elif SESSION.engine not in UNPRICED:
-        cost = event.get("total_cost_usd")
-        if isinstance(cost, (int, float)):
-            COSTS[SESSION.name] = float(cost)
-    output = sum(tokens.get("outputTokens") or 0 for tokens in usage.values())
-    if output:
-        SESSION.output = output
-    turns = event.get("num_turns")
-    if isinstance(turns, int):
-        SESSION.result_turns += turns
+    if has_reporter():
+        report(event, show=False)
 
 
 def estimate_session(provider: str, usage: dict) -> None:
@@ -908,6 +879,7 @@ def start_line(event: dict) -> None:
     """
     SESSION.engine = event.get("engine") or "claude"
     SESSION.model = event.get("model") or ""
+    SESSION.reporter = None
     if SESSION.engine in COST_WORDING:
         UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
     raw = event.get("started")
@@ -1051,13 +1023,84 @@ def freehand_event(event: dict, show: bool = True) -> None:
 def note_tool(command: str) -> None:
     """Count one tool call and, if it is the first to name a bead, take it.
 
-    Both engines fold their tool calls through here. First one wins: Ralph
-    opens with his claim and Alice with her `Review round <n> started` note,
-    and both go on to mention other beads that must not move the header.
+    The engines without a reporter fold their tool calls through here.
     """
     SESSION.tools += 1
+    note_bead(command)
+
+
+def note_bead(command: str) -> None:
+    """Take the bead a command names, if no earlier command named one.
+
+    First one wins: Ralph opens with his claim and Alice with her `Review
+    round <n> started` note, and both go on to mention other beads that must
+    not move the header. For an engine with a reporter, the fold counts the
+    tool calls, so this counts none.
+    """
     if not SESSION.bead:
         SESSION.bead = bead_in(command)
+
+
+def has_reporter() -> bool:
+    """Whether SESSION's engine has a reporter in watcher/reporters."""
+    return SESSION.engine in REPORTERS
+
+
+def report(event: dict, show: bool) -> None:
+    """Fold, and with `show` print, one raw line through the session's reporter."""
+    if SESSION.reporter is None:
+        SESSION.reporter = reporter_for(
+            SESSION.engine, estimate=estimate, cwd=SESSION.cwd
+        )
+    take(SESSION.reporter.feed(event), show)
+
+
+def flush_reporter(show: bool = True) -> None:
+    """At the end of a log, take what the session's reporter still holds."""
+    if SESSION.reporter is not None:
+        take(SESSION.reporter.flush(), show)
+
+
+def take(events: list, show: bool) -> None:
+    """Fold the shared events of one raw line, then the watcher's own side,
+    then print them.
+
+    Each pass reads every event before the next starts, so the header that
+    a line's first tool call can print already names the bead of a later
+    block in the same line.
+    """
+    for event in events:
+        fold(SESSION, event)
+    for event in events:
+        if isinstance(event, shared.ToolCall) and event.command:
+            note_bead(event.command)
+        elif isinstance(event, shared.Closed):
+            if event.cost is not None:
+                COSTS[SESSION.name] = event.cost
+            elif event.cost_kind == "unknown":
+                COSTS.pop(SESSION.name, None)
+    if show:
+        for event in events:
+            show_event(event)
+
+
+def show_event(event: shared.Event) -> None:
+    """Print one shared event with the line it has always had."""
+    stamp = stamp_of({"timestamp": event.stamp})
+    if isinstance(event, shared.ToolCall):
+        tool_line(stamp, event.phase, event.label, event.detail, event.style)
+    elif isinstance(event, shared.Text):
+        say(stamp, event.text)
+    elif isinstance(event, shared.Thinking):
+        think(stamp, event.text)
+    elif isinstance(event, shared.Marker):
+        emit(stamp, "-", SESSION_MARK, SESSION.label)
+    elif isinstance(event, shared.Notice):
+        emit(stamp, "-", event.label, event.text)
+    elif isinstance(event, shared.Closed):
+        # The footer has just gained the final usage and turned over to
+        # `finished`, and no body line is coming to repaint it.
+        PINNED.draw()
 
 
 def track(event: dict, kind: str) -> None:
@@ -1066,8 +1109,12 @@ def track(event: dict, kind: str) -> None:
     Every piece of session state is updated here and nowhere else, so a watcher
     that attaches partway through can replay the log through this alone and
     reach the same header the printing path would have produced. Both
-    vocabularies are folded here, for the same reason.
+    vocabularies are folded here, for the same reason. An engine with a
+    reporter goes through `report`, whose fold is in watcher/core.py.
     """
+    if kind not in SESSION_KINDS and has_reporter():
+        report(event, show=False)
+        return
     if raw := event.get("timestamp"):
         try:
             moment = datetime.fromisoformat(raw)
@@ -1132,34 +1179,6 @@ def track(event: dict, kind: str) -> None:
         if item.get("type") == "command_execution":
             note_tool(item.get("command") or "")
         return
-    if kind == "system" and event.get("subtype") == "init":
-        SESSION.model = event.get("model", "")
-        SESSION.cwd = event.get("cwd", "")
-    if kind == "system" and event.get("subtype") == "thinking_tokens":
-        SESSION.thinking += event.get("estimated_tokens_delta") or 0
-    if kind == "result" and event.get("type") == "result":
-        close(event)
-    if kind != "assistant":
-        return
-    SESSION.turns += 1
-    for block in event.get("message", {}).get("content") or []:
-        if block.get("type") == "tool_use":
-            note_tool((block.get("input") or {}).get("command") or "")
-    usage = event.get("message", {}).get("usage") or {}
-    SESSION.output += usage.get("output_tokens") or 0
-    # Context is a level, not a total: the newest turn's prompt size is the
-    # number that says how close this session is to compaction.
-    SESSION.context = max(
-        SESSION.context,
-        sum(
-            usage.get(key) or 0
-            for key in (
-                "input_tokens",
-                "cache_read_input_tokens",
-                "cache_creation_input_tokens",
-            )
-        ),
-    )
 
 
 def tool_line(
@@ -1246,6 +1265,9 @@ def handle(event: dict) -> None:
     if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
         freehand_event(event)
         return
+    if kind not in SESSION_KINDS and has_reporter():
+        report(event, show=True)
+        return
     stamp = stamp_of(event)
     track(event, kind)
 
@@ -1268,30 +1290,6 @@ def handle(event: dict) -> None:
         # The footer has just gained the final usage and turned over to
         # `finished`, and no body line is coming to repaint it.
         PINNED.draw()
-        return
-    if kind == "rate_limit_event":
-        info = event.get("rate_limit_info") or {}
-        windows = info.get("unifiedWindows") or {}
-        used = ", ".join(
-            f"{name} {round(w.get('utilization', 0) * 100)}%"
-            for name, w in windows.items()
-        )
-        emit(stamp, "-", "rate limit", f"{info.get('status', '?')} — {used}")
-        return
-    if kind == "system" and event.get("subtype") == "init":
-        emit(stamp, "-", SESSION_MARK, SESSION.label)
-        return
-    if kind != "assistant":
-        return
-
-    for block in event.get("message", {}).get("content") or []:
-        if block.get("type") == "tool_use":
-            skill = (block.get("input") or {}).get("skill")
-            tool_line(stamp, *classify(block), SKILL_STYLE if skill else None)
-        elif block.get("type") == "text":
-            say(stamp, block.get("text") or "")
-        elif block.get("type") == "thinking":
-            think(stamp, block.get("thinking") or "")
 
 
 def tally(event: dict) -> None:
@@ -1392,6 +1390,7 @@ def replay(path: Path) -> None:
     SESSION = Session(path.name)
     with open(path, encoding="utf-8", errors="replace") as fp:
         pump(fp)
+    flush_reporter()
     flush_text(stamp_of({}))
     flush_pending()
     PINNED.stop()
@@ -1460,6 +1459,7 @@ def summarize(path: Path) -> dict:
         for line in fp:
             if line.strip():
                 feed(line, tally)
+    flush_reporter(show=False)
     summary = {
         "bead": SESSION.bead,
         "agent": AGENT,
@@ -1469,7 +1469,7 @@ def summarize(path: Path) -> dict:
         "cost": SESSION.cost,
         "prices_of": SESSION.prices_of,
         "elapsed": SESSION.elapsed(),
-        "turns": SESSION.turn_count,
+        "turns": SESSION.turns,
         "tools": SESSION.tools,
         "output": SESSION.output,
         "thinking": SESSION.thinking,
@@ -1502,6 +1502,7 @@ def follow(path_of, *, from_start: bool = False) -> None:
             PINNED.tick()
             time.sleep(POLL_SECONDS)
             continue
+        flush_reporter()
         flush_text(stamp_of({}))
         PINNED.add(f"\u2500\u2500 watching {target.name} \u2500\u2500")
         flush_pending()  # the previous log's held line, under its own clock
@@ -1580,6 +1581,7 @@ def main(argv: list | None = None) -> int:
 def run(args) -> int:
     if args.file == Path("-"):
         pump(sys.stdin)
+        flush_reporter()
         flush_text(stamp_of({}))
         return 0
     if args.file:
