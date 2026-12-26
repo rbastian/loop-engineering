@@ -15,7 +15,8 @@ import io
 import json
 import shlex
 import tempfile
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import UTC, date, datetime
 from itertools import pairwise
 from pathlib import Path
@@ -24,29 +25,37 @@ from unittest.mock import patch
 import config
 import metrics
 import watch
-from _loop_toml import toml_text
+from _loop_toml import write_loop_toml
 from hypothesis import given
 from hypothesis import strategies as st
 
 # --- loop.toml -------------------------------------------------------------
 
+# The tests restate the four names and the three pairs of paths from the
+# design, rather than read them from config.py, so that they check its tables.
 NAMES = ("project.bead_prefix", "project.human", "coder.name", "reviewer.name")
 ENGINES = config.ALLOWED["coder.engine"]
 
-# Any text, also quotes, spaces, $, backticks and newlines. toml_text quotes
+
+# Any text, also quotes, spaces, $, backticks and newlines. write_loop_toml quotes
 # a value as a JSON string, which writes a character above U+FFFF as two
 # surrogate escapes that TOML rejects, so the text stays in the BMP. NUL is
 # out of scope.
-TEXT = st.text(
-    st.characters(
-        max_codepoint=0xFFFF, exclude_categories=("Cs",), exclude_characters="\x00"
+def text(min_size: int = 0, exclude: str = "") -> st.SearchStrategy[str]:
+    """Text that passes the checks of one value: no NUL and no "{{"."""
+    alphabet = st.characters(
+        max_codepoint=0xFFFF,
+        exclude_categories=("Cs",),
+        exclude_characters="\x00" + exclude,
     )
-)
-# A value that passes its own checks.
-VALUE = TEXT.filter(lambda s: "{{" not in s)
-NAME = VALUE.filter(lambda s: s.strip())
+    return st.text(alphabet, min_size=min_size).filter(lambda s: "{{" not in s)
+
+
+VALUE = text()
+FILLED = text(min_size=1)
+NAME = FILLED.filter(str.strip)
 # A path segment that normpath keeps as it is.
-SEGMENT = VALUE.filter(lambda s: s and "/" not in s and s not in (".", ".."))
+SEGMENT = text(min_size=1, exclude="/").filter(lambda s: s not in (".", ".."))
 # An absolute path that is not "/" and has no trailing slash.
 PATH = st.lists(SEGMENT, min_size=1, max_size=3).map(
     lambda parts: "/" + "/".join(parts)
@@ -72,7 +81,7 @@ def valid_configs(draw) -> dict[str, str]:
         "project.bead_prefix": draw(NAME),
         "project.human": draw(NAME),
         "ship.mode": mode,
-        "ship.github_account": draw(VALUE.filter(bool)) if mode == "pr" else "",
+        "ship.github_account": draw(FILLED) if mode == "pr" else "",
         "coder.name": coder,
         "coder.worktree": coder_worktree,
         "reviewer.name": reviewer,
@@ -82,15 +91,20 @@ def valid_configs(draw) -> dict[str, str]:
         engine = draw(st.sampled_from(ENGINES))
         needs_model = engine in ("fw", "freehand")
         values[f"{role}.engine"] = engine
-        values[f"{role}.model"] = draw(VALUE.filter(bool) if needs_model else VALUE)
+        values[f"{role}.model"] = draw(FILLED if needs_model else VALUE)
     return values
+
+
+@contextmanager
+def loop_toml(values: dict[str, str]) -> Iterator[Path]:
+    """A temporary loop.toml with VALUES."""
+    with tempfile.TemporaryDirectory() as folder:
+        yield write_loop_toml(Path(folder) / "loop.toml", values)
 
 
 def config_errors(values: dict[str, str]) -> list[str]:
     """The error lines of check for a loop.toml with VALUES."""
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "loop.toml"
-        path.write_text(toml_text(values))
+    with loop_toml(values) as path:
         try:
             config.load(path)
         except config.ConfigError as error:
@@ -99,9 +113,7 @@ def config_errors(values: dict[str, str]) -> list[str]:
 
 
 def config_export(values: dict[str, str]) -> str:
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "loop.toml"
-        path.write_text(toml_text(values))
+    with loop_toml(values) as path:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             code = config.main(["--file", str(path), "export"])

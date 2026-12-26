@@ -457,12 +457,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not args.all and merged is False:
             continue
-        if since is not None:
-            # --all keeps a bead with no known merge time: in flight, or gh failed.
-            if merge_time is None and not args.all:
-                continue
-            if merge_time is not None and merge_time.date() < since:
-                continue
+        # --all keeps a bead with no known merge time: in flight, or gh failed.
+        if since is not None and (
+            merge_time.date() < since if merge_time else not args.all
+        ):
+            continue
         if agents:
             result["cost_by_agent"] = {
                 agent: round(cost_by_agent.get(agent, 0.0), 2) for agent in agents
