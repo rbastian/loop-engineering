@@ -27,7 +27,7 @@ SESSION_KINDS = ("loop.session", "ralph.session")
 # The engines whose cost the watcher estimates from modelUsage, and the
 # provider of their prices. fw's total_cost_usd is Claude Code's price for a
 # model it does not know, so it is wrong.
-ESTIMATED = {"fw": "fireworks"}
+ESTIMATE_PROVIDERS = {"fw": "fireworks"}
 # The usage keys whose sum is the context of one turn.
 CONTEXT_KEYS = (
     "input_tokens",
@@ -70,6 +70,8 @@ def _dict(value) -> dict:
 
 class ClaudeReporter:
     """Shared events from one Claude or fw session log."""
+
+    has_clock = True
 
     def __init__(
         self, engine: str, estimate=None, cwd: str = "", model: str = ""
@@ -200,8 +202,8 @@ class ClaudeReporter:
         if output:
             self.output = output
         self.result_turns += _count(event.get("num_turns"))
-        if self.engine in ESTIMATED:
-            closed = self._estimated(ESTIMATED[self.engine], usage, stamp)
+        if self.engine in ESTIMATE_PROVIDERS:
+            closed = self._estimated(ESTIMATE_PROVIDERS[self.engine], usage, stamp)
         else:
             cost = _number(event.get("total_cost_usd"))
             closed = Closed(cost, "reported", None, stamp)

@@ -56,6 +56,8 @@ def _dict(value) -> dict:
 class AgyReporter:
     """Shared events from one agy session log."""
 
+    has_clock = False
+
     def __init__(
         self, engine: str = "agy", estimate=None, cwd: str = "", model: str = ""
     ) -> None:

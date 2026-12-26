@@ -57,7 +57,7 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     _targets,
     classify_command,
 )
-from watcher.core import fold
+from watcher.core import cost_wording, fold
 from watcher.pricing import EFFORT_SUFFIX, MODEL_SUFFIX  # noqa: F401
 from watcher.reporters import REPORTERS, reporter_for
 
@@ -124,11 +124,6 @@ use_prefix(None)
 # line break. One that follows a quote or a paren is text inside a string — a
 # heredoc edit of the watcher's own tests is full of them (agents-ejc).
 COMMIT_START_RE = re.compile(r"(?:^|&&|;|\n)\s*git commit\b")
-# The event an engine with no reporter ends a session with: Antigravity's
-# `result`, which carries the usage the footer reports.
-CLOSING_KINDS = ("result",)
-# The engines whose events carry no clock of their own.
-CLOCKLESS = ("codex", "agy", "freehand")
 # --replay reads a log that finished long ago. Codex events carry no clock of
 # their own, so their arrival time belongs to the replay rather than to the
 # session, and a plausible wrong time is worse than a blank.
@@ -184,48 +179,6 @@ def bead_in(command: str) -> str | None:
 # must replace the session's figure instead of adding to it.
 COSTS: dict = {}
 
-# The engines with no dollar figure to trust, and what each one says in its
-# place: on the session's footer, in its bead note, and in the watcher total.
-# Codex on a ChatGPT plan reports no per-session figure. fw runs Claude Code on
-# a Fireworks model, and Claude Code has no price for one (it warns
-# unrecognized_model), so its total_cost_usd is wrong.
-UNPRICED = {
-    "codex": {
-        "footer": "no cost (ChatGPT plan)",
-        "note": "no cost reported (ChatGPT plan)",
-        "total": "Codex sessions (no cost)",
-    },
-    "agy": {
-        "footer": "no cost (Antigravity)",
-        "note": "no cost reported (Antigravity)",
-        "total": "Antigravity sessions (no cost)",
-    },
-    "fw": {
-        "footer": "cost unknown (fw)",
-        "note": "cost unknown (fw)",
-        "total": "fw sessions (cost unknown)",
-    },
-}
-
-# The engines that report their own cost but not always a known one, and what
-# each says when it does not. Freehand reports cost_usd 0 for a model it has
-# no price for, so a session is priced or not one at a time (lpe-v10.2).
-SELF_PRICED = {
-    "freehand": {
-        "footer": "cost unknown (freehand)",
-        "note": "cost unknown (freehand)",
-        "total": "freehand sessions (cost unknown)",
-    },
-}
-
-# What every engine with no figure, or no figure yet, says in its place.
-COST_WORDING = UNPRICED | SELF_PRICED
-
-# The UNPRICED engines that watch.py prices itself from prices.json: the
-# provider of their entries, and its name in the cost note. A session of one
-# of these whose every model has a price goes into COSTS like a Claude one.
-ESTIMATED = {"fw": ("fireworks", "Fireworks"), "agy": ("google", "Google")}
-
 # Per-million-token prices by model ID, for the engines whose own figure is
 # wrong or missing. It sits beside watch.py, so update.sh installs both.
 PRICES_PATH = Path(__file__).with_name("prices.json")
@@ -256,8 +209,8 @@ def estimate(
     )
 
 
-# The sessions of an UNPRICED engine this watcher has followed: log name to
-# engine. Those without a figure in COSTS are counted apart rather than stored
+# The sessions of an engine with no figure to trust (watcher.core.cost_wording)
+# that this watcher has followed: log name to engine. Those without a figure in COSTS are counted apart rather than stored
 # there at 0, as a zero would divide the dollar total over sessions that never
 # contributed to it. A mapping for the same reason COSTS is one: one log must
 # count once however many times its lines are read.
@@ -270,16 +223,15 @@ def watcher_cost() -> str:
     The account signs in through claude.ai rather than with an API key, so
     total_cost_usd is Claude Code's API-equivalent estimate and not a bill.
     Everything built on it is labelled `est.` for that reason. The sessions of
-    an UNPRICED engine with no estimate are counted beside the figure, not
-    inside it.
+    an engine with no figure to trust and no estimate are counted beside the
+    figure, not inside it.
     """
     total = f"watcher ${sum(COSTS.values()):.2f} est. over {len(COSTS)} sessions"
     counts = Counter(
         engine for name, engine in UNPRICED_SESSIONS.items() if name not in COSTS
     )
-    for engine, labels in COST_WORDING.items():
-        if counts[engine]:
-            total += f" · {counts[engine]} {labels['total']}"
+    for engine, count in counts.items():
+        total += f" · {count} {cost_wording(engine, None, 'total')}"
     return total
 
 
@@ -346,8 +298,10 @@ class Session:
         # event. File tool paths are shown relative to it.
         self.cwd = ""
         # The date of the prices behind an estimated cost, for an engine that
-        # watch.py prices itself (ESTIMATED).
+        # the watcher prices from prices.json.
         self.prices_of = None
+        # How the cost of the last closing event is known, or None before one.
+        self.cost_kind = None
         # Which agent CLI wrote this log, from its `loop.session` line. A log
         # without one was written before run.sh had engines, so it is Claude's.
         self.engine = "claude"
@@ -355,6 +309,8 @@ class Session:
         self.last = None
         self.turns = 0
         self.tools = 0
+        # Whether the harness reported a tool count of its own.
+        self.reports_tools = False
         self.output = 0
         self.thinking = 0
         self.context = 0
@@ -362,8 +318,6 @@ class Session:
         # The whole input, cache reads included, for an engine that reports
         # it in place of the context size. None for every other engine.
         self.inputs = None
-        # Freehand's text deltas since its last model call, tool or result.
-        self.text: list[str] = []
         self.phase = ""
         self.announced = False
         # Whether any closing event was read, and the moment of the last one.
@@ -372,6 +326,8 @@ class Session:
         # The reader of this log's raw events, for an engine in REPORTERS.
         # Built at the first line it reads, and dropped by a session line.
         self.reporter = None
+        # Whether the log was said to have an engine with no reporter.
+        self.warned = False
 
     # The harness of each engine, for `label`: the agent CLI that wrote the
     # log, then @<provider> when the requests go to a provider that is not the
@@ -406,9 +362,18 @@ class Session:
         """
         if self.model:
             return self.model
-        if self.engine in CLOCKLESS:
+        if not self.has_clock:
             return f"{self.engine} default"
         return "?"
+
+    @property
+    def has_clock(self) -> bool:
+        """Whether the engine's events carry a clock of their own.
+
+        An engine with no reporter reads as one that does: its log is ignored.
+        """
+        reporter = REPORTERS.get(self.engine)
+        return reporter is None or reporter.has_clock
 
     @property
     def cost(self) -> float | None:
@@ -443,7 +408,7 @@ class Session:
         replay reads the log long afterwards, so its clock is the replay's and
         not the session's, and a plausible wrong time is worse than a blank.
         """
-        return self.engine in CLOCKLESS and REPLAYING
+        return not self.has_clock and REPLAYING
 
     def clock(self) -> datetime | None:
         """Our own clock, for the events that carry none of their own."""
@@ -466,14 +431,7 @@ class Session:
         """The counters line. Cost comes last on purpose: the pinned footer is
         cut to the pane's columns, and a narrow pane should lose the cost
         rather than the elapsed time and the turns."""
-        if self.cost is not None:
-            cost = f"session ${self.cost:.2f} est."
-        elif self.engine in UNPRICED:
-            cost = UNPRICED[self.engine]["footer"]
-        elif self.engine in SELF_PRICED and self.closed:
-            cost = SELF_PRICED[self.engine]["footer"]
-        else:
-            cost = "session cost at end"
+        cost = cost_wording(self.engine, self.cost_kind, "footer", self.cost)
         ctx = " \u00b7 ".join(ctx_parts(self.context, self.cached, self.inputs))
         return (
             f"{self.elapsed()} \u00b7 {self.turns} turns \u00b7 {self.tools} tools"
@@ -847,7 +805,7 @@ def start_line(event: dict) -> None:
     SESSION.engine = event.get("engine") or "claude"
     SESSION.model = event.get("model") or ""
     SESSION.reporter = None
-    if SESSION.engine in COST_WORDING:
+    if cost_wording(SESSION.engine, None, "total"):
         UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
     raw = event.get("started")
     if not raw:
@@ -868,99 +826,12 @@ def close_agy(event: dict) -> None:
         report(event, show=False)
 
 
-def close_freehand(event: dict) -> None:
-    """Fold a freehand `result`: the end of the session, its totals and cost.
-
-    The usage covers the whole session, so it replaces the live counts. A
-    cost_usd of 0 with output, or one that is not a number, is a price
-    Freehand did not know.
-    """
-    SESSION.closed = True
-    SESSION.result_at = SESSION.last or SESSION.clock()
-    usage = event.get("usage")
-    usage = usage if isinstance(usage, dict) else {}
-    SESSION.turns = usage.get("model_calls") or SESSION.turns
-    SESSION.tools = usage.get("tool_calls") or SESSION.tools
-    SESSION.output = usage.get("output_tokens") or 0
-    SESSION.cached = usage.get("cached_tokens") or 0
-    SESSION.inputs = usage.get("input_tokens") or 0
-    cost = usage.get("cost_usd")
-    known = isinstance(cost, (int, float)) and not isinstance(cost, bool)
-    if known and not (cost == 0 and SESSION.output > 0):
-        COSTS[SESSION.name] = float(cost)
-    else:
-        COSTS.pop(SESSION.name, None)
-
-
-def flush_text(stamp: str | None) -> None:
-    """Print freehand's buffered text deltas as one line, and empty the buffer."""
-    if SESSION.text:
-        say(stamp, "".join(SESSION.text))
-        SESSION.text = []
-
-
-def freehand_event(event: dict, show: bool = True) -> None:
-    """Fold, and with `show` print, one event of a freehand log.
-
-    Every event after the session line comes here and nowhere else: freehand
-    names one `result`, which Claude's `close` must not read. Its events carry
-    no clock. Types and fields this does not name are ignored, as Freehand's
-    docs ask.
-    """
-    if moment := SESSION.clock():
-        SESSION.last = moment
-    kind = event.get("type")
-    command = ""
-    if kind == "model_call":
-        SESSION.turns += 1
-    elif kind == "tool_start":
-        args = event.get("args")
-        command = args.get("command") if isinstance(args, dict) else None
-        command = command if isinstance(command, str) else ""
-        note_tool(command)
-    elif kind == "result":
-        close_freehand(event)
-    if not show:
-        return
-    stamp = stamp_of(event)
-    if kind in ("model_call", "tool_start", "result"):
-        flush_text(stamp)
-    if kind == "tool_start":
-        command = " ".join(command.split())
-        tool_line(stamp, *(classify_command(command) if command else ("-", "bash", "")))
-    elif kind == "result":
-        PINNED.draw()
-    elif kind == "text" and isinstance(delta := event.get("delta"), str):
-        SESSION.text.append(delta)
-    elif kind == "retry":
-        wait = event.get("wait_s")
-        wait = round(wait) if isinstance(wait, (int, float)) else "?"
-        emit(
-            stamp,
-            "-",
-            "retry",
-            f"{event.get('reason')}, waiting {wait}s (attempt {event.get('attempt')})",
-        )
-    elif kind == "session":
-        emit(stamp, "-", SESSION_MARK, SESSION.label)
-
-
-def note_tool(command: str) -> None:
-    """Count one tool call and, if it is the first to name a bead, take it.
-
-    The engines without a reporter fold their tool calls through here.
-    """
-    SESSION.tools += 1
-    note_bead(command)
-
-
 def note_bead(command: str) -> None:
     """Take the bead a command names, if no earlier command named one.
 
     First one wins: Ralph opens with his claim and Alice with her `Review
     round <n> started` note, and both go on to mention other beads that must
-    not move the header. For an engine with a reporter, the fold counts the
-    tool calls, so this counts none.
+    not move the header. The fold counts the tool calls, so this counts none.
     """
     if not SESSION.bead:
         SESSION.bead = bead_in(command)
@@ -988,7 +859,7 @@ def clock_tick() -> None:
     Without it the footer's elapsed time would stick at `?` for the whole run.
     A replay has no clock (Session.timeless) and leaves `last` alone.
     """
-    if SESSION.engine in CLOCKLESS and (moment := SESSION.clock()):
+    if not SESSION.has_clock and (moment := SESSION.clock()):
         SESSION.last = moment
 
 
@@ -1059,34 +930,14 @@ def track(event: dict, kind: str) -> None:
 
     Every piece of session state is updated here and nowhere else, so a watcher
     that attaches partway through can replay the log through this alone and
-    reach the same header the printing path would have produced. Both
-    vocabularies are folded here, for the same reason. An engine with a
-    reporter goes through `report`, whose fold is in watcher/core.py.
+    reach the same header the printing path would have produced. run.sh's
+    session line is read here; every other line goes through `report`, whose
+    fold is in watcher/core.py. An engine with no reporter folds nothing more.
     """
-    if kind not in SESSION_KINDS and has_reporter():
-        report(event, show=False)
-        return
-    if raw := event.get("timestamp"):
-        try:
-            moment = datetime.fromisoformat(raw)
-        except ValueError:
-            moment = None
-        if moment:
-            SESSION.first = SESSION.first or moment
-            SESSION.last = moment
-    clock_tick()
-    # When the session ended. The closing event carries no clock of its own,
-    # so it takes the last event that did — written on every one of them, so a session that resumed after a mid-log result
-    # reports the later finish rather than the one that result saw. The
-    # fallback is the same clock the body lines use, so a replay reports
-    # no finish rather than the replay's own: that read as a session that
-    # ended before the start its session line gave.
-    if kind in CLOSING_KINDS:
-        SESSION.closed = True
-        SESSION.result_at = SESSION.last or SESSION.clock()
     if kind in SESSION_KINDS:
         start_line(event)
-        return
+    elif has_reporter():
+        report(event, show=False)
 
 
 def tool_line(
@@ -1132,33 +983,29 @@ def think(stamp: str | None, text: str) -> None:
 
 def handle(event: dict) -> None:
     kind = event.get("type") or event.get("event")
-    if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
-        freehand_event(event)
-        return
     if kind in SESSION_KINDS:
         session_line(event, kind, show=True)
-        return
-    if has_reporter():
+    elif has_reporter():
         report(event, show=True)
-        return
-    track(event, kind)
-
-    if kind in CLOSING_KINDS:
-        # The footer has just gained the final usage and turned over to
-        # `finished`, and no body line is coming to repaint it.
-        PINNED.draw()
+    warn_no_reporter()
 
 
 def tally(event: dict) -> None:
     """`handle` with the printing left out, for the catch-up."""
     kind = event.get("type") or event.get("event")
-    if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
-        freehand_event(event, show=False)
-        return
     if kind in SESSION_KINDS:
         session_line(event, kind, show=False)
+    else:
+        track(event, kind)
+
+
+def warn_no_reporter() -> None:
+    """Say once per log that its engine has no reporter, so the rest is ignored."""
+    if has_reporter() or SESSION.warned:
         return
-    track(event, kind)
+    SESSION.warned = True
+    flush_pending()
+    PINNED.add(f"no reporter for engine {SESSION.engine}")
 
 
 def feed(line: str, act=handle) -> None:
@@ -1251,43 +1098,33 @@ def replay(path: Path) -> None:
     with open(path, encoding="utf-8", errors="replace") as fp:
         pump(fp)
     flush_reporter()
-    flush_text(stamp_of({}))
     flush_pending()
     PINNED.stop()
     SESSION.footer()
 
 
-def cost_note(summary: dict) -> str:
+def cost_note(
+    summary: dict, cost_kind: str | None = None, reports_tools: bool = False
+) -> str:
     """The bead note run.sh appends after a session: who ran, on what, for how much.
 
     Worded so it can never be read as a status marker: CODER.md and REVIEWER.md
     route on the last marker in a bead's notes, and this note lands after the
     agent's own. Codex on a ChatGPT plan reports tokens and no dollar figure,
     and says so rather than printing $0.00. Claude Code has no price for the
-    Fireworks model of an fw session, so its figure is left out (UNPRICED).
+    Fireworks model of an fw session, so its figure is left out
+    (watcher.core.cost_wording).
     """
     engine = summary["engine"]
-    if engine in ESTIMATED and summary["cost"] is not None:
-        cost = (
-            f"${summary['cost']:.2f} est."
-            f" ({ESTIMATED[engine][1]} prices of {summary['prices_of']})"
-        )
-    elif engine in UNPRICED:
-        cost = UNPRICED[engine]["note"]
-        if engine in ESTIMATED:
-            cost += ", model not in prices.json"
-    elif engine in SELF_PRICED and summary["cost"] is None:
-        cost = SELF_PRICED[engine]["note"]
-    elif summary["cost"] is None:
-        cost = "no cost reported"
-    else:
-        cost = f"${summary['cost']:.2f} est."
+    cost = cost_wording(
+        engine, cost_kind, "note", summary["cost"], summary["prices_of"]
+    )
     parts = [summary["agent"], summary["label"], cost]
     if summary["elapsed"] != "?":
         parts.append(f"{summary['elapsed']} wall")
     parts.append(f"{summary['turns']} turns")
-    # Freehand reports a tool count of its own, so its note gives it.
-    if engine in SELF_PRICED:
+    # A harness that reports a tool count of its own has it in its note.
+    if reports_tools:
         parts.append(f"{summary['tools']} tools")
     parts += [
         f"{summary['output'] / 1000:.1f}k out",
@@ -1338,7 +1175,11 @@ def summarize(path: Path) -> dict:
         "inputs": SESSION.inputs,
         "closed": SESSION.closed,
     }
-    summary["note"] = cost_note(summary) if summary["closed"] else None
+    summary["note"] = (
+        cost_note(summary, SESSION.cost_kind, SESSION.reports_tools)
+        if summary["closed"]
+        else None
+    )
     return summary
 
 
@@ -1363,13 +1204,13 @@ def follow(path_of, *, from_start: bool = False) -> None:
             time.sleep(POLL_SECONDS)
             continue
         flush_reporter()
-        flush_text(stamp_of({}))
         PINNED.add(f"\u2500\u2500 watching {target.name} \u2500\u2500")
         flush_pending()  # the previous log's held line, under its own clock
         SESSION = Session(target.name)
         with open(target, encoding="utf-8", errors="replace") as fp:
             buffer = "" if from_start else catch_up(fp)
             announce()
+            warn_no_reporter()
             while path_of() == target:
                 buffer = drain(fp, buffer)
                 status_tick()
@@ -1442,7 +1283,6 @@ def run(args) -> int:
     if args.file == Path("-"):
         pump(sys.stdin)
         flush_reporter()
-        flush_text(stamp_of({}))
         return 0
     if args.file:
         replay(args.file) if args.replay else follow(
