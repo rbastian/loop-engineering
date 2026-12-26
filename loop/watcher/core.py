@@ -7,7 +7,7 @@ of an event — the bead, the cost table, the screen — stays in watch.py.
 
 from datetime import datetime
 
-from watcher.events import Closed, Event, SessionStarted, ToolCall, Usage
+from watcher.events import Closed, Event, Marker, SessionStarted, ToolCall, Usage
 
 
 def _moment(stamp) -> datetime | None:
@@ -25,7 +25,10 @@ def fold(session, event: Event) -> None:
     moment = _moment(event.stamp)
     if moment:
         session.first = session.first or moment
-        session.last = moment
+        # A Codex marker carries run.sh's start, which is not an event the
+        # session wrote: a replay that took it as `last` would report a finish.
+        if not isinstance(event, Marker):
+            session.last = moment
     if isinstance(event, SessionStarted):
         # The engine comes from run.sh's session line, which knows it better.
         if event.model:

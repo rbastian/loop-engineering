@@ -125,9 +125,9 @@ use_prefix(None)
 # line break. One that follows a quote or a paren is text inside a string — a
 # heredoc edit of the watcher's own tests is full of them (agents-ejc).
 COMMIT_START_RE = re.compile(r"(?:^|&&|;|\n)\s*git commit\b")
-# The event each engine ends a session with: Claude's `result`, Codex's
-# `turn.completed`. Both carry the usage the footer reports.
-CLOSING_KINDS = ("result", "turn.completed")
+# The event an engine with no reporter ends a session with: Antigravity's
+# `result`, which carries the usage the footer reports.
+CLOSING_KINDS = ("result",)
 # The engines whose events carry no clock of their own.
 CLOCKLESS = ("codex", "agy", "freehand")
 # --replay reads a log that finished long ago. Codex events carry no clock of
@@ -753,8 +753,6 @@ LINE_STYLES = {
     "thinking": "italic #ffbf00",
 }
 
-CODEX_REVIEW_RE = re.compile(r"\bcodex exec review\b")
-
 
 def _write(
     stamp: str | None,
@@ -889,24 +887,6 @@ def start_line(event: dict) -> None:
         SESSION.first = SESSION.first or datetime.fromisoformat(raw)
     except ValueError:
         pass
-
-
-def close_codex(event: dict) -> None:
-    """Fold a Codex `turn.completed`: the end of the session, and its usage.
-
-    The Claude counterpart of `close`, minus the money — a ChatGPT plan
-    reports no per-session figure, so nothing goes into COSTS and the session
-    is counted in UNPRICED_SESSIONS instead.
-
-    `codex exec` runs one turn per session, but the usage is that turn's
-    rather than the thread's, so output and reasoning accumulate. Input is a
-    level, like the Claude context, and takes the high-water mark.
-    """
-    usage = event.get("usage") or {}
-    SESSION.output += usage.get("output_tokens") or 0
-    SESSION.thinking += usage.get("reasoning_output_tokens") or 0
-    SESSION.context = max(SESSION.context, usage.get("input_tokens") or 0)
-    SESSION.cached = usage.get("cached_input_tokens") or 0
 
 
 def close_agy(event: dict) -> None:
@@ -1052,7 +1032,26 @@ def report(event: dict, show: bool) -> None:
         SESSION.reporter = reporter_for(
             SESSION.engine, estimate=estimate, cwd=SESSION.cwd
         )
-    take(SESSION.reporter.feed(event), show)
+    events = SESSION.reporter.feed(event)
+    # A clockless engine's events carry no stamp, so live, the line's arrival
+    # moves `last`, or the footer's elapsed time would stick at `?`. A replay
+    # has no clock (Session.timeless) and leaves it alone.
+    if SESSION.engine in CLOCKLESS and (moment := SESSION.clock()):
+        SESSION.last = moment
+    take(events, show)
+
+
+def session_line(event: dict, kind: str, show: bool) -> None:
+    """Fold, and with `show` print, run.sh's session line.
+
+    `track` reads the engine and the model from it first, and then the line
+    goes to a reporter of that engine: a Codex log has no init event, so its
+    reporter makes the session line its marker. The reporter that reads the
+    engine's own lines is built at the first of them.
+    """
+    track(event, kind)
+    if has_reporter():
+        take(reporter_for(SESSION.engine, cwd=SESSION.cwd).feed(event), show)
 
 
 def flush_reporter(show: bool = True) -> None:
@@ -1123,17 +1122,16 @@ def track(event: dict, kind: str) -> None:
         if moment:
             SESSION.first = SESSION.first or moment
             SESSION.last = moment
-    # Nothing above ever moves `last` on a Codex or Antigravity log, so without
-    # this the footer's elapsed time would stick at `?` for the whole run.
+    # Nothing above ever moves `last` on an Antigravity log, so without this
+    # the footer's elapsed time would stick at `?` for the whole run.
     if SESSION.engine in CLOCKLESS and (moment := SESSION.clock()):
         SESSION.last = moment
     if event.get("event") == "result":
         close_agy(event)
-    # When the session ended, for all engines. Neither closing event carries
-    # a clock of its own, so it takes the last event that did — written on
+    # When the session ended. The closing event carries no clock of its own, so it takes the last event that did — written on
     # every one of them, so a session that resumed after a mid-log result
     # reports the later finish rather than the one that result saw. The
-    # fallback is the same clock the body lines use, so a Codex replay reports
+    # fallback is the same clock the body lines use, so a replay reports
     # no finish rather than the replay's own: that read as a session that
     # ended before the start its session line gave.
     if kind in CLOSING_KINDS:
@@ -1167,17 +1165,6 @@ def track(event: dict, kind: str) -> None:
             SESSION.context = max(
                 SESSION.context, (usage.get("input_tokens") or 0) + cached
             )
-        return
-    if kind == "turn.started":
-        SESSION.turns += 1
-        return
-    if kind == "turn.completed":
-        close_codex(event)
-        return
-    if kind == "item.started":
-        item = event.get("item") or {}
-        if item.get("type") == "command_execution":
-            note_tool(item.get("command") or "")
         return
 
 
@@ -1222,25 +1209,6 @@ def think(stamp: str | None, text: str) -> None:
     emit(stamp, "-", "thinking", " ".join(text.split())[:96] or "…")
 
 
-def codex_item(stamp: str | None, kind: str, item: dict) -> None:
-    """Print one Codex item event: a command, its failure, or a message.
-
-    Only the three shapes the engine switch recorded are read. Anything else —
-    a reasoning item, a file change, a shape a later codex-cli adds — is
-    ignored rather than guessed at.
-    """
-    shape = item.get("type")
-    if shape == "command_execution":
-        command = " ".join((item.get("command") or "").split())
-        if kind == "item.started":
-            style = SKILL_STYLE if CODEX_REVIEW_RE.search(command) else None
-            tool_line(stamp, *classify_command(command), style)
-        elif item.get("exit_code"):
-            emit(stamp, "-", "FAILED", f"exit {item['exit_code']}  {command[:80]}")
-    elif shape == "agent_message" and kind == "item.completed":
-        say(stamp, item.get("text") or "")
-
-
 def agy_step(stamp: str | None, step: dict) -> None:
     """Print one Antigravity step_update event: a tool call or its failure."""
     if step.get("step_type") != "tool":
@@ -1265,26 +1233,20 @@ def handle(event: dict) -> None:
     if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
         freehand_event(event)
         return
-    if kind not in SESSION_KINDS and has_reporter():
+    if kind in SESSION_KINDS:
+        session_line(event, kind, show=True)
+        return
+    if has_reporter():
         report(event, show=True)
         return
     stamp = stamp_of(event)
     track(event, kind)
 
-    if kind in SESSION_KINDS:
-        # A Claude log announces itself with its init event, as it always has.
-        # A Codex log has no such event, so its session line is the marker.
-        if SESSION.engine == "codex":
-            emit(stamp, "-", SESSION_MARK, SESSION.label)
-        return
     if kind == "init" and event.get("event") == "init":
         emit(stamp, "-", SESSION_MARK, SESSION.label)
         return
     if kind == "step_update":
         agy_step(stamp, event.get("step_update") or {})
-        return
-    if kind in ("item.started", "item.completed"):
-        codex_item(stamp, kind, event.get("item") or {})
         return
     if kind in CLOSING_KINDS:
         # The footer has just gained the final usage and turned over to
@@ -1297,6 +1259,9 @@ def tally(event: dict) -> None:
     kind = event.get("type") or event.get("event")
     if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
         freehand_event(event, show=False)
+        return
+    if kind in SESSION_KINDS:
+        session_line(event, kind, show=False)
         return
     track(event, kind)
 
