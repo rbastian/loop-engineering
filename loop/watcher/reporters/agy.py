@@ -165,24 +165,35 @@ class AgyReporter:
         if not self.turns:
             self.turns = _count(res.get("num_turns"))
         duration = _number(res.get("duration_seconds"))
-        closed = Closed(None, "unknown", None, None, duration=duration)
-        if self.estimate is not None and self.model:
-            # agy's input_tokens holds no cache reads, so each bills once at
-            # its own rate, and thinking bills at the output rate.
-            try:
-                priced = self.estimate(
-                    PROVIDER,
-                    self.model,
-                    inputs=inputs,
-                    cached=cached,
-                    written=0,
-                    output=output + thinking,
-                )
-            except OverflowError:
-                priced = None
-            if priced is not None:
-                dollars, checked = priced
-                cost = _number(dollars)
-                if cost is not None:
-                    closed = Closed(cost, "estimated", checked, None, duration=duration)
-        return [self._usage(), closed]
+        return [self._usage(), self._price(inputs, cached, output + thinking, duration)]
+
+    def _price(
+        self, inputs: int, cached: int, output: int, duration: float | None
+    ) -> Closed:
+        """The session priced at Google's prices, or unknown.
+
+        agy's input_tokens holds no cache reads, so each bills once at its own
+        rate, and the caller counts thinking as output.
+        """
+        unknown = Closed(None, "unknown", None, duration=duration)
+        if self.estimate is None or not self.model:
+            return unknown
+        try:
+            priced = self.estimate(
+                PROVIDER,
+                self.model,
+                inputs=inputs,
+                cached=cached,
+                written=0,
+                output=output,
+            )
+        except OverflowError:
+            # A token count too big for a float has no price.
+            return unknown
+        if priced is None:
+            return unknown
+        dollars, checked = priced
+        cost = _number(dollars)
+        if cost is None:
+            return unknown
+        return Closed(cost, "estimated", checked, duration=duration)

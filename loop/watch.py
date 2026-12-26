@@ -47,7 +47,6 @@ from watcher import classify as _classify_mod
 from watcher import events as shared
 from watcher import pricing as _pricing
 from watcher.classify import (  # noqa: F401  re-exported for the tests
-    AGY_EXIT_RE,
     BASH_RULES,
     CHANGE_TOOLS,
     FILE_VERBS,
