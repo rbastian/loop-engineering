@@ -8,7 +8,13 @@ comment, and counts the notes before it posts, so that no departure is missed.
 import re
 
 from test_material_choices import RULE_CONTEXT
-from test_prompt_defects import BLOCKING_RULES, CODER_STEP_14, README, table_row
+from test_prompt_defects import (
+    BLOCKING_RULES,
+    CODER_STEP_14,
+    README,
+    SOUND_DEPARTURE,
+    table_row,
+)
 from test_review_method import LOOP_README, REVIEWER, fenced, section, step
 
 DEPARTURE_NOTE = (
@@ -21,9 +27,7 @@ CHOICES = BLOCKING_RULES.split("Judge the coder's choices")[1].split(
 )[0]
 PHASE2_INTRO = section(REVIEWER, "Phase 2 — Outcome").split("#### ")[0]
 PR_PASS = section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
-LOCAL_SECTION = section(
-    REVIEWER, "Sound departure in `local` mode → escalate to the human"
-)
+LOCAL_SECTION = section(REVIEWER, SOUND_DEPARTURE)
 
 
 def sentences(text: str) -> list[str]:
@@ -56,7 +60,7 @@ def test_an_unmentioned_choice_is_a_decision_not_a_departure():
 
 def test_the_note_for_the_reviewer_no_longer_names_departures():
     assert "deliberate departure from the design and its reason" not in CODER_STEP_14
-    (rule,) = [s for s in sentences(CODER_STEP_14) if "no longer" in s]
+    (rule,) = [s for s in sentences(CODER_STEP_14) if "not for a departure" in s]
     assert "`Note for $REVIEWER:`" in rule
     assert "hard to check" in rule and "risk" in rule
     assert "no `Departure:` note is a blocking finding" in CODER_STEP_14
@@ -117,15 +121,14 @@ def test_the_reviewer_counts_the_departure_notes_before_it_posts():
 
 
 def test_the_phase_2_paragraph_gives_the_departure_list_rules():
-    intro = PHASE2_INTRO
-    assert "only on a pass in `pr` mode with a routine departure" not in intro
-    assert "one bullet for each note that starts with `Departure:`" in intro
-    assert "every round" in intro
-    assert "two bullets" in intro
-    assert "(undone)" in intro
-    assert "count" in intro and "never routes the bead" in intro
-    assert "no departure and no `Departure:` note" in intro
-    assert "Leave out a decision that a later round reversed" in intro
+    assert "only on a pass in `pr` mode with a routine departure" not in PHASE2_INTRO
+    assert "one bullet for each note that starts with `Departure:`" in PHASE2_INTRO
+    assert "every round" in PHASE2_INTRO
+    assert "two bullets" in PHASE2_INTRO
+    assert "(undone)" in PHASE2_INTRO
+    assert "count" in PHASE2_INTRO and "never routes the bead" in PHASE2_INTRO
+    assert "no departure and no `Departure:` note" in PHASE2_INTRO
+    assert "Leave out a decision that a later round reversed" in PHASE2_INTRO
 
 
 def test_several_departures_follow_the_one_summary_marker():
