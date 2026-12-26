@@ -25,8 +25,8 @@ def fold(session, event: Event) -> None:
     moment = _moment(event.stamp)
     if moment:
         session.first = session.first or moment
-        # A Codex marker carries run.sh's start, which is not an event the
-        # session wrote: a replay that took it as `last` would report a finish.
+        # A marker is a cue to print, not an event the session wrote: one
+        # that carries run.sh's start must not give a replay a finish time.
         if not isinstance(event, Marker):
             session.last = moment
     if isinstance(event, SessionStarted):

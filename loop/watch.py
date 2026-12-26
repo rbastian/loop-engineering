@@ -1033,12 +1033,18 @@ def report(event: dict, show: bool) -> None:
             SESSION.engine, estimate=estimate, cwd=SESSION.cwd
         )
     events = SESSION.reporter.feed(event)
-    # A clockless engine's events carry no stamp, so live, the line's arrival
-    # moves `last`, or the footer's elapsed time would stick at `?`. A replay
-    # has no clock (Session.timeless) and leaves it alone.
+    clock_tick()
+    take(events, show)
+
+
+def clock_tick() -> None:
+    """Move `last` to our own clock for an engine whose events carry none.
+
+    Without it the footer's elapsed time would stick at `?` for the whole run.
+    A replay has no clock (Session.timeless) and leaves `last` alone.
+    """
     if SESSION.engine in CLOCKLESS and (moment := SESSION.clock()):
         SESSION.last = moment
-    take(events, show)
 
 
 def session_line(event: dict, kind: str, show: bool) -> None:
@@ -1122,14 +1128,12 @@ def track(event: dict, kind: str) -> None:
         if moment:
             SESSION.first = SESSION.first or moment
             SESSION.last = moment
-    # Nothing above ever moves `last` on an Antigravity log, so without this
-    # the footer's elapsed time would stick at `?` for the whole run.
-    if SESSION.engine in CLOCKLESS and (moment := SESSION.clock()):
-        SESSION.last = moment
+    # Nothing above ever moves `last` on an Antigravity log.
+    clock_tick()
     if event.get("event") == "result":
         close_agy(event)
-    # When the session ended. The closing event carries no clock of its own, so it takes the last event that did — written on
-    # every one of them, so a session that resumed after a mid-log result
+    # When the session ended. The closing event carries no clock of its own,
+    # so it takes the last event that did — written on every one of them, so a session that resumed after a mid-log result
     # reports the later finish rather than the one that result saw. The
     # fallback is the same clock the body lines use, so a replay reports
     # no finish rather than the replay's own: that read as a session that
