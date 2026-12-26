@@ -19,3 +19,4 @@ __pycache__/
 # Installed review-bead skill; the source is skills/review-bead/
 .claude/skills/review-bead/
 .claude/agents/cold-reader.md
+.hypothesis/

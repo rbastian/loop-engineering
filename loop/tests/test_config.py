@@ -306,6 +306,82 @@ def test_coder_and_reviewer_names_must_differ(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    "old, new, path",
+    [
+        ('bead_prefix = "lpe"', 'bead_prefix = ""', "project.bead_prefix"),
+        ('human = "Rob Bastian"', 'human = " \\t"', "project.human"),
+        ('name = "Ralph"', 'name = ""', "coder.name"),
+        ('name = "Alice"', 'name = "  "', "reviewer.name"),
+    ],
+)
+def test_an_empty_name(tmp_path, old, new, path):
+    text = VALID.replace(old, new)
+    assert errors_for(tmp_path, text) == [f"loop.toml: {path}: must not be empty"]
+
+
+def test_two_empty_names_do_not_also_have_to_differ(tmp_path):
+    text = VALID.replace('name = "Ralph"', 'name = ""').replace(
+        'name = "Alice"', 'name = ""'
+    )
+    assert errors_for(tmp_path, text) == [
+        "loop.toml: coder.name: must not be empty",
+        "loop.toml: reviewer.name: must not be empty",
+    ]
+
+
+def test_a_name_is_not_stripped(tmp_path):
+    text = VALID.replace('name = "Ralph"', 'name = " Ralph "')
+    assert config.load(write(tmp_path, text))["coder"]["name"] == " Ralph "
+
+
+def test_three_equal_paths_give_each_pair_in_order(tmp_path):
+    text = VALID.replace('"/work/project-ralph"', '"/work/project/"').replace(
+        '"/work/project-alice"', '"/work/project"'
+    )
+    assert errors_for(tmp_path, text) == [
+        (
+            "loop.toml: coder.worktree: must differ from project.primary"
+            " (got: /work/project/)"
+        ),
+        (
+            "loop.toml: reviewer.worktree: must differ from project.primary"
+            " (got: /work/project)"
+        ),
+        (
+            "loop.toml: reviewer.worktree: must differ from coder.worktree"
+            " (got: /work/project)"
+        ),
+    ]
+
+
+def test_equal_worktrees_are_reported_after_the_present_checks(tmp_path):
+    text = VALID.replace('"/work/project-alice"', '"/work/project-ralph/"').replace(
+        'name = "Alice"', 'name = "Ralph"'
+    )
+    assert errors_for(tmp_path, text) == [
+        "loop.toml: reviewer.name: must differ from coder.name (got: Ralph)",
+        (
+            "loop.toml: reviewer.worktree: must differ from coder.worktree"
+            " (got: /work/project-ralph/)"
+        ),
+    ]
+
+
+def test_a_relative_path_is_not_compared(tmp_path):
+    text = VALID.replace('"/work/project-ralph"', '"work/project"')
+    assert errors_for(tmp_path, text) == [
+        "loop.toml: coder.worktree: must be an absolute path (got: work/project)"
+    ]
+
+
+def test_returned_paths_are_not_normalized(tmp_path):
+    text = VALID.replace('"/work/project-ralph"', '"/work/project-ralph/"')
+    assert config.load(write(tmp_path, text))["coder"]["worktree"] == (
+        "/work/project-ralph/"
+    )
+
+
 def test_toml_syntax_error_gives_the_line(tmp_path):
     text = VALID.replace('human = "Rob Bastian"', "human = Rob Bastian")
     errors = errors_for(tmp_path, text)
