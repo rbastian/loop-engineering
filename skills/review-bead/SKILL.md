@@ -9,6 +9,8 @@ A bead is ready when the coder can implement it without guessing. The coder sees
 
 The coder's name, engine and model are `coder.name`, `coder.engine` and `coder.model` in `.loop/loop.toml`. Read one with `uv run --quiet .loop/config.py get coder.name`. Below, `<coder>` is that name.
 
+**Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
+
 Review one bead at a time. Several beads can have their cold reads run in parallel.
 
 ## Step 1: Check that the bead can be reviewed
@@ -32,7 +34,7 @@ Check the bead yourself against this list. The cold read finds what is unclear; 
 
 - **Description** says why the bead exists and what it delivers, in terms the person would recognize.
 - **Design** names the module, the functions and models with their signatures, and every field with its type. Each numeric field has a type and a range. This holds also where the bead leaves a model's shape to the coder: say that its numeric fields have bounded types.
-- **Decisions** made by the person are in the bead, marked with their name and date. The coder is not asked to choose between designs.
+- **Decisions** made by the person are in the bead, marked with their name and date. Each routine choice that you settled is in the design as "Decision by the agent: <choice> because <reason>". The coder is not asked to choose between designs.
 - **Acceptance criteria** are numbered. Each one can be proved by a test or a command.
 - **Rules for all inputs** are written as "for any ..." and say "prove it with a property test". A rule such as "bad input is rejected" is this kind of rule.
 - **Bad-input families** are listed for each input the bead accepts, with the result for each: the error code, the field path and the exit code.
@@ -50,7 +52,7 @@ Check the bead yourself against this list. The cold read finds what is unclear; 
 Put each finding from steps 2 and 3 into one of three groups:
 
 1. **Answered already.** A decision the person made, or a fact in the spec or the code, settles it. Write the answer into the bead.
-2. **A design question.** Only the person can decide. Ask them. Do not answer it yourself. Before you offer a range or an option, read what the spec and the principles in `.loop/project.md` say about it.
+2. **A design question.** If it is routine by the rule above, settle it yourself: take the simplest option that fits the bead, and write it into the design as "Decision by the agent: <choice> because <reason>". Never record it as a decision of the person. If it is material, only the person can decide: ask them the material questions together, each with a recommendation. Before you offer a range, an option or a recommendation, read what the spec and the principles in `.loop/project.md` say about it.
 3. **Not worth fixing.** Minor, or the coder's own choice. Leave it, and say so in the result note.
 
 ## Step 5: Fix the bead
@@ -61,7 +63,7 @@ If the review shows that the bead is two beads, tell the person and split it wit
 
 ## Step 6: Record and hand over
 
-1. Add a note: `bd note <id> "Readiness review <date>: cold read <n> findings, <k> fixed in the bead, <q> decided by <person>, <m> left as minor. <one line on anything the person should know>"`. If the cold read ran on a different model than the coder, add "Cold read on <model>, not the coder's model."
+1. Add a note: `bd note <id> "Readiness review <date>: cold read <n> findings, <k> fixed in the bead, <a> settled by the agent, <q> decided by <person>, <m> left as minor. <one line on anything the person should know>"`. If the cold read ran on a different model than the coder, add "Cold read on <model>, not the coder's model."
 2. Tell the person what changed and what they decided.
 3. When the person agrees that the bead is ready, assign it: `bd update <id> --assignee=<coder>`.
 

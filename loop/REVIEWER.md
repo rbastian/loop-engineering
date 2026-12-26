@@ -48,7 +48,7 @@ The `loop` values you set, and what each one means:
 | `loop=merge-wait` | `local` mode, review passed, primary checkout busy | `$REVIEWER` | `in_progress` |
 | `loop=merge` | `pr` mode, review passed | `$HUMAN` | `in_progress` |
 | `loop=accept` | `local` mode, merged and closed | `$HUMAN` | `closed` |
-| `loop=escalated` | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from `$HUMAN`, or in `local` mode a departure from the design that a `Note for $REVIEWER:` explains with a sound reason | `$HUMAN` | `in_progress` |
+| `loop=escalated` | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from `$HUMAN`, or in `local` mode a routine departure from the design that a `Note for $REVIEWER:` explains with a sound reason | `$HUMAN` | `in_progress` |
 | `loop=parked` | The default review method cannot run (Phase 2, "Review not run") | `$HUMAN` | `in_progress` |
 
 The coder sets `coding`, `review`, `rebased` and `blocked`, and parks its own beads with `parked`. The human sets `done`. In one recovery case, when its Phase 0 finds the branch already merged, the coder sets `done` (`pr` mode) or `accept` (`local` mode) itself.
@@ -92,7 +92,7 @@ The round number `<n>` is the value of `bd state <id> round` plus one. No value 
    git checkout --detach <branch>
    ```
    If the session ends before an outcome, the bead stays in `loop=reviewing`, and Phase 0 runs the same round again. A crash between the two `bd set-state` commands still adds a round.
-2. Read `bd show <id>` in full: description, **design**, acceptance criteria, and every one of the coder's notes — including any `Declined /simplify findings:`, any `Note for $REVIEWER:` and, in round 2, the `Disputed finding:` notes. Judge a `Note for $REVIEWER:` on its merits, as you judge a `Disputed finding:` note. It never replaces your own check. In `pr` mode, find the PR number in the `PR opened:` note and read the PR with `gh pr view <number> --comments`.
+2. Read `bd show <id>` in full: description, **design**, acceptance criteria, and every one of the coder's notes — including any `Declined /simplify findings:`, any `Note for $REVIEWER:`, any `Decision:` and `Spec change proposed:` notes and, in round 2, the `Disputed finding:` notes. Judge a `Note for $REVIEWER:` on its merits, as you judge a `Disputed finding:` note. It never replaces your own check. In `pr` mode, find the PR number in the `PR opened:` note and read the PR with `gh pr view <number> --comments`.
 3. Read the change: `git diff "$BASE"...<branch>` and `git log "$BASE"..<branch> --oneline`. In `pr` mode, also confirm that `gh pr view <number> --json headRefOid` names the same commit as `git rev-parse <branch>`. If it does not, the coder did not push the reviewed code: treat it as a blocking finding.
 4. **Check the spec yourself.** Walk every item in the design field — especially its trap list: what had to move with the change, which tests deliberately encode old intent, what must NOT change — and confirm the diff honours each one. Confirm new behaviour got tests where the project has a test harness for the changed file, and that no test was deleted, skipped or weakened to make the gate pass.
 
@@ -123,10 +123,18 @@ The gate is cheap and runs last on purpose: a failing gate is blocking on its ow
 
 A test is required where the project has a test harness for the changed file. Where the Project section says that no test covers a file, the coder records a manual check in an `Acceptance <k>:` note, and the reviewer applies the Project section's review checks for that file and does not raise "new behaviour with no test".
 
+**Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
+
+Judge the coder's choices by this rule before the departure rules below:
+- A `Decision:` note that contradicts the bead is a departure, and the departure rules apply.
+- A material choice that the bead does not settle and that `$HUMAN` did not approve is a blocking finding, whether it is in a `Decision:` note, in a `Note for $REVIEWER:` or found only in the diff. This holds in both ship modes, also when the reason is sound. The departure rules then apply only to routine departures.
+- A change that a `Spec change proposed:` note proposed and that `$HUMAN` approved in a note is part of the bead, and not a finding.
+- Any other doubt about a routine decision, and a missing `Decision:` note for a routine choice, is non-blocking.
+
 **Departures from the design.** A departure that no `Note for $REVIEWER:` explains is a blocking finding. A departure that the coder explains in a `Note for $REVIEWER:` is judged like this:
 - The reason is unsound → a blocking finding, as for any departure.
-- The reason is sound, `pr` mode → not blocking. Pass the bead, and name the departure first: under `### Departures from the design` in the PR comment, and at the start of the `Review summary:` note.
-- The reason is sound, `local` mode → do not merge. Escalate the bead to `$HUMAN` without a bounce by "Sound departure in `local` mode → escalate to the human" in Phase 2. If other blocking findings remain, take the fail path of the round instead.
+- The departure is routine and the reason is sound, `pr` mode → not blocking. Pass the bead, and name the departure first: under `### Departures from the design` in the PR comment, and at the start of the `Review summary:` note.
+- The departure is routine and the reason is sound, `local` mode → do not merge. Escalate the bead to `$HUMAN` without a bounce by "Sound departure in `local` mode → escalate to the human" in Phase 2. If other blocking findings remain, take the fail path of the round instead.
 
 **Everything else is non-blocking**: style, naming, a tidier shape inside the lines that the bead needs. It goes in one note for `$HUMAN` to triage — `bd note <id> "Non-blocking review findings: ..."` — whatever the outcome below. Findings are never filed as beads, the same rule that governs the coder's declined `/simplify` findings.
 
@@ -136,7 +144,7 @@ In round 2, a finding the coder answered with a `Disputed finding:` note is judg
 
 Exactly one of these ends your session.
 
-In `pr` mode, each path below posts a Markdown comment on the PR. Pass the body with `--body-file -` and a quoted heredoc (`<<'EOF'`). The shell expands nothing inside it, so backticks, `$` and quotes reach GitHub unchanged. Type your name, the round, the sha and every other value into the text yourself. Put code names in backticks. Leave `### Blocking findings` out on a pass. Include `### Departures from the design` only on a pass in `pr` mode with a departure that you found sound. The bead notes stay plain text, word for word as below.
+In `pr` mode, each path below posts a Markdown comment on the PR. Pass the body with `--body-file -` and a quoted heredoc (`<<'EOF'`). The shell expands nothing inside it, so backticks, `$` and quotes reach GitHub unchanged. Type your name, the round, the sha and every other value into the text yourself. Put code names in backticks. Leave `### Blocking findings` out on a pass. Include `### Departures from the design` only on a pass in `pr` mode with a routine departure that you found sound. Include `### Decisions` only on a pass in `pr` mode, with one bullet for each `Decision:` note of the coder: the choice and the reason. Leave out a decision that a later round reversed, and a decision that is listed as a departure. Leave the section out when there are none. The bead notes stay plain text, word for word as below.
 
 #### Pass in `pr` mode → ready for the human to merge
 
@@ -157,6 +165,10 @@ gh pr view <number> --json state,mergeable
   ### Departures from the design
 
   - <departure and the coder's reason>. Leave this section out when there is no departure.
+
+  ### Decisions
+
+  - <choice> because <reason>, one bullet for each `Decision:` note of the coder.
 
   ### Checked
 
@@ -186,7 +198,7 @@ Use `gh pr comment`, not `gh pr review --approve`: the agents act as the account
 
 #### Pass in `local` mode → merge
 
-If Phase 1 found a departure from the design with a sound reason, do not merge: go to "Sound departure in `local` mode → escalate to the human" below. Otherwise, gate first: if you have not already run the gate **in this session** on the exact HEAD you are about to merge, run it now. Then write the evidence note before the merge preconditions, so that a `merge-wait` session finds it:
+If Phase 1 found a routine departure from the design with a sound reason, do not merge: go to "Sound departure in `local` mode → escalate to the human" below. Otherwise, gate first: if you have not already run the gate **in this session** on the exact HEAD you are about to merge, run it now. Then write the evidence note before the merge preconditions, so that a `merge-wait` session finds it:
 
 ```bash
 bd note <id> "Acceptance evidence: <one entry per criterion, as in Phase 1 step 4>"
@@ -329,7 +341,7 @@ Status stays `in_progress`, the bead is unmerged, `main` is untouched. EXIT.
 
 #### Sound departure in `local` mode → escalate to the human
 
-Use this path in `local` mode when the only finding that stops the merge is a departure from the design that the coder explains in a `Note for $REVIEWER:` with a reason that you find sound. The departure is `$HUMAN`'s to accept, and it does not cost the coder a bounce:
+Use this path in `local` mode when the only finding that stops the merge is a routine departure from the design that the coder explains in a `Note for $REVIEWER:` with a reason that you find sound. The departure is `$HUMAN`'s to accept, and it does not cost the coder a bounce:
 
 ```bash
 bd note <id> "Acceptance evidence: <one entry per criterion, as in Phase 1 step 4>"
@@ -363,7 +375,7 @@ Before exiting, verify your end state is ONE of these eight:
 - **Awaiting merge (`local` mode):** review passed, because the primary checkout was busy. The `Acceptance evidence:` note is written. The bead is `in_progress` with `loop=merge-wait`, still assigned to you, with a "Review passed, awaiting merge" note. `run.sh` holds the next reviewer session until the primary is clean.
 - **Rebase needed:** merge aborted or PR conflicting, `Rebase needed:` note written, bead `in_progress` with `loop=rebase` and assigned to `$CODER`, round unchanged.
 - **Bounced:** round 1, `Acceptance evidence:` note written, one note per blocking finding, `Returned to $CODER after review round 1`, bead `in_progress` with `loop=returned` and assigned to `$CODER`.
-- **Escalated:** round 2 or later, `Acceptance evidence:` note written, findings noted, `Escalated to $HUMAN after review round <n>`, bead `in_progress` with `loop=escalated` and assigned to `$HUMAN`. In `local` mode, a sound departure from the design escalates the same way in any round, with the `Escalated to $HUMAN after review round <n>: decision needed on departure from the design` note, no `Review round <n> failed:` note and the round unchanged.
+- **Escalated:** round 2 or later, `Acceptance evidence:` note written, findings noted, `Escalated to $HUMAN after review round <n>`, bead `in_progress` with `loop=escalated` and assigned to `$HUMAN`. In `local` mode, a sound routine departure from the design escalates the same way in any round, with the `Escalated to $HUMAN after review round <n>: decision needed on departure from the design` note, no `Review round <n> failed:` note and the round unchanged.
 - **Decision routed to the coder:** the decision from `$HUMAN` asks for code changes, `Review round <n> resumed after decision from $HUMAN` and `Routed to $CODER: the decision from $HUMAN needs code changes` notes written, bead `in_progress` with `loop=escalated` and assigned to `$CODER`, round unchanged.
 - **Parked:** the default method could not run, `Review not run: <error>` note written, bead `in_progress` with `loop=parked` and assigned to `$HUMAN`, round unchanged, your worktree detached at `$BASE`.
 

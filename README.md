@@ -29,7 +29,7 @@ Small beads reduce reliance on conversation history. The runner does not enforce
 
 ## The workflow
 
-The human owns the specification, initial assignment and escalations. In the default `pr` mode, the human also owns the merge.
+The human owns the specification, initial assignment and escalations. In the default `pr` mode, the human also owns the merge. Only material choices reach the human: a change that the bead does not ask for to behavior that a user sees, a public interface or stored format, the dependencies, the loop's states and note markers, or security, spending or access. The agents settle every other choice and record it, and when a bead leaves a material choice open, the coder parks it with a "Spec change proposed:" note for the human to approve or reject.
 
 | Role | Runs on | Responsibility |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ The diagram shows the default `pr` mode. In `local` mode, the reviewer merges pa
 
 Each agent has its own Git worktree: a separate checkout sharing the repository's Git history. Both loops use the same `run.sh`, with different names and role prompts. The assignee determines who picks up a bead. The [`loop` and `round` states](loop/README.md#routing-state) track where it is in the workflow, and notes record decisions and evidence.
 
-The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage. Before the review, the coder can explain a deliberate departure from the design in a "Note for <reviewer>:" note. If the reviewer finds the reason sound, the departure does not cost a bounce: in `pr` mode the review passes and names it first, and in `local` mode the bead goes to the human for a decision instead of a merge.
+The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage. Before the review, the coder can explain a deliberate departure from the design in a "Note for <reviewer>:" note. If the departure is routine and the reviewer finds the reason sound, it does not cost a bounce: in `pr` mode the review passes and names it first, and in `local` mode the bead goes to the human for a decision instead of a merge.
 
 See the [operating guide](loop/README.md#rules-of-engagement) and [reviewer prompt](loop/REVIEWER.md) for the full review protocol.
 
@@ -133,7 +133,7 @@ bd show <id>
 
 For the first ready bead, enter this in your interactive session:
 
-> Read bead `<id>`. Ask me questions about the spec, one round at a time, until you have no questions left. Then update the bead's design field with the final spec.
+> Read bead `<id>`. Settle the routine questions about the spec yourself, and write each one into the design as "Decision by the agent: <choice> because <reason>". Ask me the material questions together, each with a recommendation. Then update the bead's design field with the final spec.
 
 This is the **spec ritual**. The coder implements against that design; the reviewer checks against it. Each question answered here removes a decision the headless coder would otherwise have to guess.
 
