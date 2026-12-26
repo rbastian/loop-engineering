@@ -176,7 +176,8 @@ def test_the_reviewer_reads_the_note_and_judges_it():
 
 def test_the_blocking_rules_give_the_three_departure_cases():
     departures = BLOCKING_RULES.split("**Departures from the design.**")[1]
-    assert "no `Note for $REVIEWER:`" in departures
+    assert "no note explains is a blocking finding" in departures
+    assert "`Departure:` note" in departures
     assert "unsound" in departures
     assert "`pr` mode" in departures and "`local` mode" in departures
     assert "### Departures from the design" in departures
