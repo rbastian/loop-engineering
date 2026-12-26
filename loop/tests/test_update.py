@@ -574,6 +574,10 @@ def test_the_list_names_every_harness_file_and_itself():
             "watcher/__init__.py",
             "watcher/classify.py",
             "watcher/pricing.py",
+            "watcher/core.py",
+            "watcher/events.py",
+            "watcher/reporters/__init__.py",
+            "watcher/reporters/claude.py",
         ]
     )
 

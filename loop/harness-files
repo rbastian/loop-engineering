@@ -16,3 +16,7 @@ config.py
 watcher/__init__.py
 watcher/classify.py
 watcher/pricing.py
+watcher/core.py
+watcher/events.py
+watcher/reporters/__init__.py
+watcher/reporters/claude.py
