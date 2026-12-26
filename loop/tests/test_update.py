@@ -579,6 +579,7 @@ def test_the_list_names_every_harness_file_and_itself():
             "watcher/reporters/__init__.py",
             "watcher/reporters/claude.py",
             "watcher/reporters/codex.py",
+            "watcher/reporters/agy.py",
         ]
     )
 

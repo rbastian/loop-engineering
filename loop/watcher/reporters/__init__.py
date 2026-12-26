@@ -3,6 +3,7 @@
 from typing import Protocol, runtime_checkable
 
 from watcher.events import Event
+from watcher.reporters.agy import AgyReporter
 from watcher.reporters.claude import ClaudeReporter
 from watcher.reporters.codex import CodexReporter
 
@@ -28,12 +29,19 @@ REPORTERS: dict[str, type] = {
     "claude": ClaudeReporter,
     "fw": ClaudeReporter,
     "codex": CodexReporter,
+    "agy": AgyReporter,
 }
 
 
-def reporter_for(engine: str, *, estimate=None, cwd: str = "") -> Reporter | None:
-    """A new reporter for `engine`, or None for an engine with no entry."""
+def reporter_for(
+    engine: str, *, estimate=None, cwd: str = "", model: str = ""
+) -> Reporter | None:
+    """A new reporter for `engine`, or None for an engine with no entry.
+
+    `model` is the model run.sh named on the session line, for a harness whose
+    own log names none.
+    """
     reporter = REPORTERS.get(engine)
     if reporter is None:
         return None
-    return reporter(engine=engine, estimate=estimate, cwd=cwd)
+    return reporter(engine=engine, estimate=estimate, cwd=cwd, model=model)

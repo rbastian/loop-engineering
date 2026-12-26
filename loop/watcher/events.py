@@ -91,12 +91,17 @@ class Tick:
 
 @dataclass(frozen=True)
 class Closed:
-    """The session ended. `cost` is >= 0 or None."""
+    """The session ended. `cost` is >= 0 or None.
+
+    `duration` is how long the session ran, in finite non-negative seconds,
+    for a harness that reports it in place of a clock on its events; else None.
+    """
 
     cost: float | None
     cost_kind: CostKind
     prices_of: str | None
     stamp: str | None = None
+    duration: float | None = None
 
 
 Event = (

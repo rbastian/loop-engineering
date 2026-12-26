@@ -34,8 +34,11 @@ def _dict(value) -> dict:
 class CodexReporter:
     """Shared events from one Codex session log."""
 
-    def __init__(self, engine: str = "codex", estimate=None, cwd: str = "") -> None:
-        # `estimate` and `cwd` are the registry's arguments for every reporter.
+    def __init__(
+        self, engine: str = "codex", estimate=None, cwd: str = "", model: str = ""
+    ) -> None:
+        # `estimate`, `cwd` and `model` are the registry's arguments for every
+        # reporter.
         # A ChatGPT plan reports no per-session figure, so nothing is priced,
         # and a shell command needs no cwd to classify.
         self.engine = engine

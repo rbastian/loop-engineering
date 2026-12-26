@@ -8,7 +8,7 @@ summary path read them the same way.
 
 import importlib.util
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -159,6 +159,38 @@ def test_closed_with_no_stamp_and_no_last_closes_on_the_clock():
     folded.clock = lambda: MOMENT
     fold(folded, Closed(None, "reported", None))
     assert folded.result_at == MOMENT
+
+
+def test_closed_with_a_duration_ends_that_long_after_the_first_event():
+    folded = session()
+    folded.first = MOMENT
+    folded.last = datetime.fromisoformat(LATER) + timedelta(hours=1)
+    fold(folded, Closed(None, "unknown", None, duration=431.5))
+    assert folded.last == MOMENT + timedelta(seconds=431.5)
+    assert folded.result_at == folded.last
+    assert folded.elapsed() == "7m11s"
+
+
+def test_closed_with_a_duration_and_no_first_event_keeps_last():
+    folded = session()
+    folded.clock = lambda: MOMENT
+    fold(folded, Closed(None, "unknown", None, duration=60))
+    assert folded.last is None
+    assert folded.result_at == MOMENT
+
+
+@pytest.mark.parametrize("duration", [1e20, 10.0**300])
+def test_closed_with_an_overflowing_duration_keeps_last(duration):
+    folded = session()
+    fold(folded, Tick(STAMP))
+    fold(folded, Closed(None, "unknown", None, duration=duration))
+    assert folded.last == MOMENT
+    assert folded.result_at == MOMENT
+    assert folded.closed is True
+
+
+def test_closed_has_no_duration_by_default():
+    assert Closed(None, "unknown", None).duration is None
 
 
 def test_closed_sets_prices_of():
