@@ -21,6 +21,7 @@ ConfigError with the list of error lines.
 """
 
 import argparse
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -47,6 +48,15 @@ ALLOWED = {
 }
 
 PATHS = ("project.primary", "coder.worktree", "reviewer.worktree")
+
+# Each pair of paths that must differ: the key that the error names first.
+DIFFERENT_PATHS = (
+    ("coder.worktree", "project.primary"),
+    ("reviewer.worktree", "project.primary"),
+    ("reviewer.worktree", "coder.worktree"),
+)
+
+NAMES = ("project.bead_prefix", "project.human", "coder.name", "reviewer.name")
 
 # The shell names that export and roles print, in order, with their key paths.
 SHELL_NAMES = {
@@ -84,6 +94,8 @@ def _check_value(path: str, value: object) -> str | None:
         return f"must be a string (got: {value})"
     if "{{" in value:
         return f"contains a template placeholder (got: {value})"
+    if path in NAMES and not value.strip():
+        return "must not be empty"
     if path in ALLOWED and value not in ALLOWED[path]:
         return f"must be {_one_of(ALLOWED[path])} (got: {value})"
     if path in PATHS and not value.startswith("/"):
@@ -136,7 +148,20 @@ def _validate(data: dict) -> tuple[dict, list[str]]:
     coder, reviewer = values["coder"].get("name"), values["reviewer"].get("name")
     if coder is not None and coder == reviewer:
         errors.append(f"reviewer.name: must differ from coder.name (got: {coder})")
+
+    for path, other in DIFFERENT_PATHS:
+        value, other_value = _find(values, path), _find(values, other)
+        if value is None or other_value is None:
+            continue
+        if os.path.normpath(value) == os.path.normpath(other_value):
+            errors.append(f"{path}: must differ from {other} (got: {value})")
     return values, errors
+
+
+def _find(values: dict, path: str) -> str | None:
+    """The value at PATH if it passed its own checks, or None."""
+    table, key = path.split(".")
+    return values[table].get(key)
 
 
 def load(path: Path | str = DEFAULT_FILE) -> dict:

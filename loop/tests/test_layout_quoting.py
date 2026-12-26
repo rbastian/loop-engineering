@@ -63,9 +63,10 @@ def test_spaces_and_globs_stay_one_argument(tmp_path, mode):
 
 
 @pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
-def test_an_empty_bead_prefix_stays_one_empty_argument(tmp_path, mode):
+def test_an_empty_bead_prefix_stops_layout(tmp_path, mode):
+    # config.py rejects an empty bead prefix (lpe-3or.8), so no empty value
+    # reaches a command.
     result, _ = run_layout(tmp_path, ["BEAD_PREFIX="], mode=mode)
-    assert result.returncode == 0, result.stdout + result.stderr
-    for words in commands_by_kind(tmp_path, result)["watchers"]:
-        i = words.index("--prefix")
-        assert words[i + 1 : i + 3] == ["", "--tui"]
+    assert result.returncode != 0
+    assert "project.bead_prefix: must not be empty" in result.stdout + result.stderr
+    assert pane_commands(tmp_path, result) == []

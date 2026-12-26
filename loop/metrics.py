@@ -420,7 +420,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Report the workload of each bead.")
     parser.add_argument("--all", action="store_true", help="also show unmerged beads")
     parser.add_argument("--json", action="store_true", help="print JSON, not a table")
-    parser.add_argument("--since", metavar="YYYY-MM-DD", help="only beads merged since")
+    parser.add_argument(
+        "--since",
+        metavar="YYYY-MM-DD",
+        help="only beads merged on or after this date; with --all, also beads in flight",
+    )
     parser.add_argument(
         "--by-agent", action="store_true", help="show the coder's and reviewer's cost"
     )
@@ -453,7 +457,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if not args.all and merged is False:
             continue
-        if since is not None and (merge_time is None or merge_time.date() < since):
+        # --all keeps a bead with no known merge time: in flight, or gh failed.
+        if since is not None and (
+            merge_time.date() < since if merge_time else not args.all
+        ):
             continue
         if agents:
             result["cost_by_agent"] = {

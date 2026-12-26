@@ -198,7 +198,9 @@ Every path must be absolute. `config.py` reports an error for each of these prob
 - Engine `fw` or `freehand` with an empty model.
 - An empty `github_account` in `pr` mode, or a `github_account` in `local` mode.
 - A relative path.
+- An empty `bead_prefix`, `human` or agent `name`, or one that holds only whitespace.
 - The same name for the coder and the reviewer.
+- The same path twice among `primary` and the two `worktree` values. A trailing slash does not make two paths differ.
 - A TOML syntax error, with its line number.
 
 Each error names the key path, for example `loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)`. One run prints every error, not only the first.
@@ -469,7 +471,7 @@ Run it in the primary checkout:
 uv run .loop/metrics.py
 ```
 
-By default, the table shows the beads with a merged pull request. The `--all` option also shows beads in flight, with blank cells where data is missing. The `--since YYYY-MM-DD` option limits the report to beads merged on or after that date. The `--json` option prints the same data as JSON, and `--by-agent` separates the coder's cost from the reviewer's.
+By default, the table shows the beads with a merged pull request. The `--all` option also shows beads in flight, with blank cells where data is missing. The `--since YYYY-MM-DD` option limits the report to beads merged on or after that date. With `--all`, it leaves out only the beads merged before that date, and it keeps the beads in flight and the beads whose merge state is unknown because `gh` failed. The `--json` option prints the same data as JSON, and `--by-agent` separates the coder's cost from the reviewer's.
 
 The script reads the queue with `bd list --all --json`. It reads each pull request with `gh pr view <n> --json mergedAt`, as the account in `github_account` under `[ship]` in `.loop/loop.toml`. If `gh` fails, the script prints a warning, leaves the lead time blank and continues.
 
