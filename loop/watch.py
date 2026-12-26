@@ -57,7 +57,7 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     _targets,
     classify_command,
 )
-from watcher.core import cost_wording, fold
+from watcher.core import NO_FIGURE_ENGINES, cost_wording, fold
 from watcher.pricing import EFFORT_SUFFIX, MODEL_SUFFIX  # noqa: F401
 from watcher.reporters import REPORTERS, reporter_for
 
@@ -209,10 +209,10 @@ def estimate(
     )
 
 
-# The sessions of an engine with no figure to trust (watcher.core.cost_wording)
-# that this watcher has followed: log name to engine. Those without a figure in COSTS are counted apart rather than stored
-# there at 0, as a zero would divide the dollar total over sessions that never
-# contributed to it. A mapping for the same reason COSTS is one: one log must
+# The sessions of an engine with no figure to trust (NO_FIGURE_ENGINES)
+# that this watcher has followed: log name to engine. Those without a figure
+# in COSTS are counted apart rather than stored there at 0, as a zero would
+# divide the dollar total over sessions that never contributed to it. A mapping for the same reason COSTS is one: one log must
 # count once however many times its lines are read.
 UNPRICED_SESSIONS: dict = {}
 
@@ -230,8 +230,9 @@ def watcher_cost() -> str:
     counts = Counter(
         engine for name, engine in UNPRICED_SESSIONS.items() if name not in COSTS
     )
-    for engine, count in counts.items():
-        total += f" · {count} {cost_wording(engine, None, 'total')}"
+    for engine in NO_FIGURE_ENGINES:
+        if counts[engine]:
+            total += f" · {counts[engine]} {cost_wording(engine, None, 'total')}"
     return total
 
 
@@ -805,7 +806,7 @@ def start_line(event: dict) -> None:
     SESSION.engine = event.get("engine") or "claude"
     SESSION.model = event.get("model") or ""
     SESSION.reporter = None
-    if cost_wording(SESSION.engine, None, "total"):
+    if SESSION.engine in NO_FIGURE_ENGINES:
         UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
     raw = event.get("started")
     if not raw:
@@ -1103,9 +1104,7 @@ def replay(path: Path) -> None:
     SESSION.footer()
 
 
-def cost_note(
-    summary: dict, cost_kind: str | None = None, reports_tools: bool = False
-) -> str:
+def cost_note(summary: dict, *, cost_kind: str | None, reports_tools: bool) -> str:
     """The bead note run.sh appends after a session: who ran, on what, for how much.
 
     Worded so it can never be read as a status marker: CODER.md and REVIEWER.md
@@ -1176,7 +1175,9 @@ def summarize(path: Path) -> dict:
         "closed": SESSION.closed,
     }
     summary["note"] = (
-        cost_note(summary, SESSION.cost_kind, SESSION.reports_tools)
+        cost_note(
+            summary, cost_kind=SESSION.cost_kind, reports_tools=SESSION.reports_tools
+        )
         if summary["closed"]
         else None
     )

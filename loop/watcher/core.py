@@ -6,7 +6,7 @@ of an event — the bead, the cost table, the screen — stays in watch.py.
 """
 
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from watcher.events import (
     Closed,
@@ -74,38 +74,47 @@ def fold(session, event: Event) -> None:
 
 # The engines with no dollar figure to trust, or none yet, and what each says
 # in its place: on the session's footer, in its cost note, and in the watcher
-# total. The last value says whether the footer says so before the session
-# ends. Codex on a ChatGPT plan reports no per-session figure. fw runs Claude
+# total, and whether the footer says so before the session ends. Codex on a ChatGPT plan reports no per-session figure. fw runs Claude
 # Code on a Fireworks model, which Claude Code has no price for, and agy
 # reports tokens only, so the watcher estimates both from prices.json.
 # Freehand reports cost_usd 0 for a model it has no price for, so its sessions
 # are priced or not one at a time (lpe-v10.2).
+class _Wording(NamedTuple):
+    footer: str
+    note: str
+    total: str
+    before_close: bool
+
+
 _NO_FIGURE = {
-    "codex": (
+    "codex": _Wording(
         "no cost (ChatGPT plan)",
         "no cost reported (ChatGPT plan)",
         "Codex sessions (no cost)",
         True,
     ),
-    "agy": (
+    "agy": _Wording(
         "no cost (Antigravity)",
         "no cost reported (Antigravity)",
         "Antigravity sessions (no cost)",
         True,
     ),
-    "fw": (
+    "fw": _Wording(
         "cost unknown (fw)",
         "cost unknown (fw)",
         "fw sessions (cost unknown)",
         True,
     ),
-    "freehand": (
+    "freehand": _Wording(
         "cost unknown (freehand)",
         "cost unknown (freehand)",
         "freehand sessions (cost unknown)",
         False,
     ),
 }
+# The engines whose sessions the watcher total counts apart when they have no
+# figure, in the order the total names them.
+NO_FIGURE_ENGINES = tuple(_NO_FIGURE)
 # The engines the watcher prices from prices.json, by the provider's name in
 # the cost note.
 _PRICED_AT = {"fw": "Fireworks", "agy": "Google"}
@@ -127,19 +136,19 @@ def cost_wording(
     """
     words = _NO_FIGURE.get(engine)
     if place == "total":
-        return words[2] if words else None
+        return words.total if words else None
     if place == "footer":
         if cost is not None:
             return f"session ${cost:.2f} est."
-        if words and (words[3] or cost_kind in ("none", "unknown")):
-            return words[0]
+        if words and (words.before_close or cost_kind in ("none", "unknown")):
+            return words.footer
         return "session cost at end"
     if cost is not None and cost_kind == "estimated" and engine in _PRICED_AT:
         return f"${cost:.2f} est. ({_PRICED_AT[engine]} prices of {prices_of})"
-    if words and (cost is None or words[3]):
+    if words and (cost is None or words.before_close):
         if engine in _PRICED_AT:
-            return words[1] + ", model not in prices.json"
-        return words[1]
+            return words.note + ", model not in prices.json"
+        return words.note
     if cost is None:
         return "no cost reported"
     return f"${cost:.2f} est."
