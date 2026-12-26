@@ -5,7 +5,7 @@ it reads no harness's log format and prints nothing. The watcher's own side
 of an event — the bead, the cost table, the screen — stays in watch.py.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from watcher.events import Closed, Event, Marker, SessionStarted, ToolCall, Usage
 
@@ -48,6 +48,12 @@ def fold(session, event: Event) -> None:
         session.inputs = event.inputs
     elif isinstance(event, Closed):
         session.closed = True
+        # A harness with no clock on its events reports how long it ran.
+        if event.duration is not None and session.first is not None:
+            try:
+                session.last = session.first + timedelta(seconds=event.duration)
+            except OverflowError:
+                pass
         # A Claude result line carries no clock, so it takes the last event's.
         session.result_at = moment or session.last or session.clock()
         # An unknown cost does not clear the date of an earlier estimate.

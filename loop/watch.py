@@ -39,7 +39,7 @@ import subprocess
 import sys
 import time
 from collections import Counter, deque
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
 
@@ -47,7 +47,6 @@ from watcher import classify as _classify_mod
 from watcher import events as shared
 from watcher import pricing as _pricing
 from watcher.classify import (  # noqa: F401  re-exported for the tests
-    AGY_EXIT_RE,
     BASH_RULES,
     CHANGE_TOOLS,
     FILE_VERBS,
@@ -732,10 +731,6 @@ def _classify_file(name: str, path: str) -> tuple[str, str, str]:
     return _classify_mod._classify_file(name, path, SESSION.cwd)
 
 
-def classify_agy_tool(name: str, params: dict) -> tuple[str, str, str]:
-    return _classify_mod.classify_agy_tool(name, params, SESSION.cwd)
-
-
 def classify(block: dict) -> tuple[str, str, str]:
     return _classify_mod.classify(block, SESSION.cwd)
 
@@ -839,32 +834,6 @@ def close(event: dict) -> None:
         report(event, show=False)
 
 
-def estimate_session(provider: str, usage: dict) -> None:
-    """Price the session from its modelUsage, or leave it without a figure.
-
-    Every model in it must have a price: a figure that leaves out a subagent's
-    model would read as the whole session's. The note gives the oldest price
-    date of the models it used. A later closing event replaces the figure, as
-    it does in COSTS for Claude.
-    """
-    priced = [
-        estimate(
-            provider,
-            model,
-            inputs=tokens.get("inputTokens") or 0,
-            cached=tokens.get("cacheReadInputTokens") or 0,
-            written=tokens.get("cacheCreationInputTokens") or 0,
-            output=tokens.get("outputTokens") or 0,
-        )
-        for model, tokens in usage.items()
-    ]
-    if priced and None not in priced:
-        COSTS[SESSION.name] = sum(dollars for dollars, _ in priced)
-        SESSION.prices_of = min(checked for _, checked in priced)
-    else:
-        COSTS.pop(SESSION.name, None)
-
-
 def start_line(event: dict) -> None:
     """Fold run.sh's `loop.session` line, the first line of every new log.
 
@@ -890,37 +859,13 @@ def start_line(event: dict) -> None:
 
 
 def close_agy(event: dict) -> None:
-    """Fold an Antigravity `result` event: final usage and elapsed time."""
-    res = event.get("result") or {}
-    usage = res.get("usage") or {}
-    if output := usage.get("output_tokens"):
-        SESSION.output = output
-    if thinking := usage.get("thinking_tokens"):
-        SESSION.thinking = thinking
-    if cached := usage.get("cache_read_tokens"):
-        SESSION.cached = cached
-    estimate_agy(usage)
-    if not SESSION.turns and (turns := res.get("num_turns")):
-        SESSION.turns = turns
-    dur = res.get("duration_seconds")
-    if SESSION.first and isinstance(dur, (int, float)):
-        SESSION.last = SESSION.first + timedelta(seconds=dur)
+    """Fold an Antigravity closing result event into SESSION and COSTS.
 
-
-def estimate_agy(usage: dict) -> None:
-    """Price an agy session from its result usage, or leave it without a figure.
-
-    agy reports uncached input in input_tokens and cache reads separately in
-    cache_read_tokens, so each bills once at its own rate. Thinking tokens
-    bill at the output rate.
+    Kept for its callers: `track` already sends this event, like any other
+    line of such a log, through the session's reporter, without printing.
     """
-    tokens = {
-        "inputTokens": usage.get("input_tokens") or 0,
-        "cacheReadInputTokens": usage.get("cache_read_tokens") or 0,
-        "outputTokens": (usage.get("output_tokens") or 0)
-        + (usage.get("thinking_tokens") or 0),
-    }
-    estimate_session(ESTIMATED["agy"][0], {SESSION.model: tokens})
+    if has_reporter():
+        report(event, show=False)
 
 
 def close_freehand(event: dict) -> None:
@@ -1030,7 +975,7 @@ def report(event: dict, show: bool) -> None:
     """Fold, and with `show` print, one raw line through the session's reporter."""
     if SESSION.reporter is None:
         SESSION.reporter = reporter_for(
-            SESSION.engine, estimate=estimate, cwd=SESSION.cwd
+            SESSION.engine, estimate=estimate, cwd=SESSION.cwd, model=SESSION.model
         )
     events = SESSION.reporter.feed(event)
     clock_tick()
@@ -1057,7 +1002,8 @@ def session_line(event: dict, kind: str, show: bool) -> None:
     """
     track(event, kind)
     if has_reporter():
-        take(reporter_for(SESSION.engine, cwd=SESSION.cwd).feed(event), show)
+        reporter = reporter_for(SESSION.engine, cwd=SESSION.cwd, model=SESSION.model)
+        take(reporter.feed(event), show)
 
 
 def flush_reporter(show: bool = True) -> None:
@@ -1128,10 +1074,7 @@ def track(event: dict, kind: str) -> None:
         if moment:
             SESSION.first = SESSION.first or moment
             SESSION.last = moment
-    # Nothing above ever moves `last` on an Antigravity log.
     clock_tick()
-    if event.get("event") == "result":
-        close_agy(event)
     # When the session ended. The closing event carries no clock of its own,
     # so it takes the last event that did — written on every one of them, so a session that resumed after a mid-log result
     # reports the later finish rather than the one that result saw. The
@@ -1143,32 +1086,6 @@ def track(event: dict, kind: str) -> None:
         SESSION.result_at = SESSION.last or SESSION.clock()
     if kind in SESSION_KINDS:
         start_line(event)
-        return
-    if kind == "init" and event.get("event") == "init":
-        SESSION.cwd = (event.get("init") or {}).get("cwd") or ""
-        return
-    if kind == "step_update":
-        step = event.get("step_update") or {}
-        step_type = step.get("step_type")
-        state = step.get("state")
-        if step_type == "tool" and state == "ACTIVE":
-            info = step.get("tool_info") or {}
-            params = info.get("parameters") or {}
-            tool_name = step.get("tool_name") or info.get("name") or ""
-            command = (
-                params.get("CommandLine") or "" if tool_name == "run_command" else ""
-            )
-            note_tool(command)
-        elif step_type == "agent_response" and state == "DONE":
-            SESSION.turns += 1
-            usage = step.get("usage") or {}
-            SESSION.output += usage.get("output_tokens") or 0
-            SESSION.thinking += usage.get("thinking_tokens") or 0
-            cached = usage.get("cache_read_tokens") or 0
-            SESSION.cached = cached
-            SESSION.context = max(
-                SESSION.context, (usage.get("input_tokens") or 0) + cached
-            )
         return
 
 
@@ -1213,25 +1130,6 @@ def think(stamp: str | None, text: str) -> None:
     emit(stamp, "-", "thinking", " ".join(text.split())[:96] or "…")
 
 
-def agy_step(stamp: str | None, step: dict) -> None:
-    """Print one Antigravity step_update event: a tool call or its failure."""
-    if step.get("step_type") != "tool":
-        return
-    info = step.get("tool_info") or {}
-    params = info.get("parameters") or {}
-    tool_name = step.get("tool_name") or info.get("name") or "?"
-    state = step.get("state")
-    if state == "ACTIVE":
-        tool_line(stamp, *classify_agy_tool(tool_name, params))
-    elif state == "DONE" and tool_name == "run_command":
-        output = info.get("output") or ""
-        if match := AGY_EXIT_RE.search(output):
-            code = int(match.group(1))
-            if code != 0:
-                command = " ".join((params.get("CommandLine") or "").split())
-                emit(stamp, "-", "FAILED", f"exit {code}  {command[:80]}")
-
-
 def handle(event: dict) -> None:
     kind = event.get("type") or event.get("event")
     if SESSION.engine == "freehand" and kind not in SESSION_KINDS:
@@ -1243,15 +1141,8 @@ def handle(event: dict) -> None:
     if has_reporter():
         report(event, show=True)
         return
-    stamp = stamp_of(event)
     track(event, kind)
 
-    if kind == "init" and event.get("event") == "init":
-        emit(stamp, "-", SESSION_MARK, SESSION.label)
-        return
-    if kind == "step_update":
-        agy_step(stamp, event.get("step_update") or {})
-        return
     if kind in CLOSING_KINDS:
         # The footer has just gained the final usage and turned over to
         # `finished`, and no body line is coming to repaint it.

@@ -71,7 +71,9 @@ def _dict(value) -> dict:
 class ClaudeReporter:
     """Shared events from one Claude or fw session log."""
 
-    def __init__(self, engine: str, estimate=None, cwd: str = "") -> None:
+    def __init__(
+        self, engine: str, estimate=None, cwd: str = "", model: str = ""
+    ) -> None:
         self.engine = engine
         # watch.estimate's signature: (provider, model, *, inputs, cached,
         # written, output) -> (dollars, price date) or None.
