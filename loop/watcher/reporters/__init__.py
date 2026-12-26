@@ -4,6 +4,7 @@ from typing import Protocol, runtime_checkable
 
 from watcher.events import Event
 from watcher.reporters.claude import ClaudeReporter
+from watcher.reporters.codex import CodexReporter
 
 
 @runtime_checkable
@@ -23,7 +24,11 @@ class Reporter(Protocol):
 
 
 # Engine to reporter. fw runs Claude Code, so it writes Claude's log format.
-REPORTERS: dict[str, type] = {"claude": ClaudeReporter, "fw": ClaudeReporter}
+REPORTERS: dict[str, type] = {
+    "claude": ClaudeReporter,
+    "fw": ClaudeReporter,
+    "codex": CodexReporter,
+}
 
 
 def reporter_for(engine: str, *, estimate=None, cwd: str = "") -> Reporter | None:

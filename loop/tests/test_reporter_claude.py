@@ -55,7 +55,8 @@ def of(kind: type, events: list) -> list:
 
 
 def test_the_registry_serves_claude_and_fw_with_the_claude_reporter():
-    assert REPORTERS == {"claude": ClaudeReporter, "fw": ClaudeReporter}
+    assert REPORTERS["claude"] is ClaudeReporter
+    assert REPORTERS["fw"] is ClaudeReporter
 
 
 def test_reporter_for_builds_the_engines_reporter():
@@ -66,7 +67,7 @@ def test_reporter_for_builds_the_engines_reporter():
 
 
 def test_reporter_for_an_engine_with_no_reporter_is_none():
-    assert reporter_for("codex") is None
+    assert reporter_for("unknown") is None
 
 
 # --- one raw event at a time ------------------------------------------------
