@@ -87,8 +87,8 @@ def test_design_decision_means_a_material_choice():
     assert "needs a design decision) go into the bead's notes" in CODER
 
 
-def test_a_routine_departure_is_explained_in_a_note_for_the_reviewer():
-    assert "`Note for $REVIEWER:`" in RULE_CONTEXT
+def test_a_routine_departure_is_explained_in_a_departure_note():
+    assert "`Departure:` note" in RULE_CONTEXT
     assert "routine" in RULE_CONTEXT
 
 
