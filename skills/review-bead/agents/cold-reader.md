@@ -18,5 +18,12 @@ Report what stands between you and a first-time review pass:
 3. **Criteria you could not prove.** Each acceptance criterion that is ambiguous, or that no test or command could verify as written. Each rule that must hold for all inputs but is stated or tested with a few examples only.
 4. **Contradictions.** Each place where the bead disagrees with itself, the spec, the code, a dependency bead or `.loop/project.md`. Give the file and line.
 5. **Missing names.** Each function, model, field, error code, file path or command the bead needs but does not name, and each numeric field with no type or range.
+6. **Candidate properties.** At most five rules that must hold for all inputs of the bead, the most valuable first. "None" is a valid answer, for example for a bead that changes only prompts or documents. For each candidate give:
+   - the rule in plain words, starting with "For any";
+   - the inputs that it covers, with the kinds of input that are out of scope;
+   - one input that would break it if the code were wrong;
+   - its source: the quoted sentence of the bead, or "new behavior" when the bead does not ask for it.
 
-For each item, say whether it would probably cause a review bounce or is minor. Do not propose a redesign. If the bead is clear, say so.
+   Never take a candidate only from what the code does today, because that can turn a bug into a rule. A rule that the bead already asks to prove with a property test is not a candidate.
+
+For each item except item 6, say whether it would probably cause a review bounce or is minor. A candidate property is a proposal, not a finding, and does not count in the number of findings. Do not propose a redesign. If the bead is clear, say so.

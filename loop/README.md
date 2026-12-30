@@ -252,6 +252,11 @@ Use the review-bead skill after a bead has a design and acceptance criteria, and
 
 The cold reader runs on the coder's model when `coder.engine` is `claude`. For a coder on another engine, it runs on the session's model, and the note says that the cold read ran on a different model. After you change `coder.engine` or `coder.model` in `.loop/loop.toml`, run `update.sh` to rewrite the agent's `model` line.
 
+The cold reader also proposes up to five candidate properties for each bead. A candidate property is a rule that must hold for all inputs of a kind, and a property test generates the inputs and searches for one that breaks it. The skill accepts or rejects each candidate that restates the bead, and asks you about a material one that adds new behavior. An accepted candidate becomes an acceptance criterion that ends with "Prove it with a property test.", and the coder may not narrow its inputs to make the test pass. For example:
+
+- Good: "For any valid loop.toml and any set of names in it that are empty or only whitespace, config.py check reports exactly those names. Prove it with a property test." It names the inputs, and a wrong answer is easy to see.
+- Weak: "For any loop.toml, config.py check works correctly." No input can break it, because it does not say what correct is.
+
 ## Running
 
 Start each loop from its worktree, and point it at the `.loop/` files in the primary checkout. Prompt changes merged to `main` then take effect at the next session. The first argument to `run.sh` is the agent name from `loop.toml`. These examples use the default names.
