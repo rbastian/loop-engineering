@@ -10,9 +10,10 @@ the test generates the inputs that the criterion names.
 import re
 
 import pytest
-from test_review_bead import AGENT, SKILL, SOURCE
+from test_material_choices import coder_step
+from test_pr_markdown import in_order
+from test_review_bead import AGENT, ROOT, SKILL, SOURCE
 from test_review_method import LOOP_README, REVIEWER, section, step
-from test_routing_state import CODER
 
 SKILL_TEXT = SKILL.read_text()
 COLD_READER = AGENT.read_text()
@@ -22,23 +23,16 @@ CLOSING = "Prove it with a property test."
 def item(text: str, number: int) -> str:
     """One numbered item of a list, up to the next numbered or unindented line."""
     found = re.search(
-        rf"^{number}\. (.*?)(?=^\d+\. |^\S)", text + "\nEND", re.DOTALL | re.MULTILINE
+        rf"^{number}\. (.*?)(?=^\d+\. |^\S|\Z)", text, re.DOTALL | re.MULTILINE
     )
     assert found, number
     return found[1]
 
 
-def coder_step(number: int) -> str:
-    phase1 = section(CODER, "Phase 1 — Implement")
-    return item(phase1, number)
-
-
 # Criterion 1: item 6 of the cold reader's report.
 def test_the_cold_reader_has_item_6_after_item_5():
     report = COLD_READER.split("Report what stands between")[1]
-    assert report.index("5. **Missing names.**") < report.index(
-        "6. **Candidate properties.**"
-    )
+    assert in_order(report, ["5. **Missing names.**", "6. **Candidate properties.**"])
 
 
 def test_item_6_gives_the_limit_the_four_parts_and_none():
@@ -98,7 +92,7 @@ def test_step_5_covers_a_project_with_no_property_test_library():
 def test_step_6_counts_the_accepted_candidates():
     text = section(SKILL_TEXT, "Step 6: Record and hand over")
     assert "<p> properties accepted of <c> proposed" in text
-    assert text.index("<m> left as minor") < text.index("<p> properties accepted")
+    assert in_order(text, ["<m> left as minor", "<p> properties accepted"])
 
 
 def test_the_rules_for_all_inputs_item_stays():
@@ -168,20 +162,21 @@ def test_the_loop_readme_describes_candidate_properties():
     weak = "For any loop.toml, config.py check works correctly."
     assert good in text
     assert weak in text
-    assert text.index(good) < text.index(weak)
+    assert in_order(text, [good, weak])
 
 
 # Criterion 6: no file names the library.
 @pytest.mark.parametrize(
     "path",
-    [*sorted(SOURCE.rglob("*.md")), "CODER.md", "REVIEWER.md"],
-    ids=str,
+    [
+        *sorted(p for p in SOURCE.rglob("*") if p.is_file()),
+        ROOT / "loop/CODER.md",
+        ROOT / "loop/REVIEWER.md",
+    ],
+    ids=lambda path: str(path.relative_to(ROOT)),
 )
 def test_no_file_names_hypothesis(path):
-    text = {"CODER.md": CODER, "REVIEWER.md": REVIEWER}.get(path)
-    if text is None:
-        text = path.read_text()
-    assert "hypothesis" not in text.lower()
+    assert "hypothesis" not in path.read_text().lower()
 
 
 @pytest.mark.parametrize("text", [SKILL_TEXT, COLD_READER], ids=["skill", "agent"])
