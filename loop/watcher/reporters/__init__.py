@@ -6,14 +6,18 @@ from watcher.events import Event
 from watcher.reporters.agy import AgyReporter
 from watcher.reporters.claude import ClaudeReporter
 from watcher.reporters.codex import CodexReporter
+from watcher.reporters.freehand import FreehandReporter
 
 
 @runtime_checkable
 class Reporter(Protocol):
     """Turns one harness's raw log events into shared events.
 
-    It holds no display code and does not touch the session.
+    It holds no display code and does not touch the session. `has_clock`
+    says whether the harness's events carry a clock of their own.
     """
+
+    has_clock: bool
 
     def feed(self, event: dict) -> list[Event]:
         """The shared events for one raw log event. Never raises."""
@@ -30,6 +34,7 @@ REPORTERS: dict[str, type] = {
     "fw": ClaudeReporter,
     "codex": CodexReporter,
     "agy": AgyReporter,
+    "freehand": FreehandReporter,
 }
 
 
