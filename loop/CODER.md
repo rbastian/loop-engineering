@@ -123,6 +123,8 @@ bd list --assignee="$CODER" --status=in_progress
 
    If a `feat/` branch for this bead already exists (for example, it was blocked on a broken main), do not create a new one. Check it out, `git rebase "$BASE"`, and continue as Phase 0's "Branch exists, unmerged" says.
 5. **Write tests FIRST** before implementing (Test-Driven Development).
+
+   For a criterion that says "Prove it with a property test.", the generated inputs cover every input that the criterion names. Do not narrow them, and do not filter out an input that fails, to make the test pass: fix the code. If the failing input shows a bug that the bead does not cover, handle the bug as "Handling Discovered Work" says, exclude only that input, name the bug bead in a comment next to the exclusion, and write a `Departure:` note.
 6. Implement and get tests passing. For each acceptance criterion that you check by a means the reviewer cannot repeat, for example a manual run that needs herdr or the real network, write `bd note <id> "Acceptance <k>: <what was run and the result>"`, with `<k>` as the criterion number from the bead.
 7. **Commit checkpoint:** `git add <files> && git commit -m "wip: <description> [<bead-id>]"` — saves your work in case the session drops.
    → `bd note <id> "Checkpoint committed: $(git rev-parse --short HEAD)"`

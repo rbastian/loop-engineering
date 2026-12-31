@@ -55,15 +55,21 @@ Put each finding from steps 2 and 3 into one of three groups:
 2. **A design question.** If it is routine by the rule above, settle it yourself: take the simplest option that fits the bead, and write it into the design as "Decision by the agent: <choice> because <reason>". Never record it as a decision of the person. If it is material, only the person can decide: ask them the material questions together, each with a recommendation. Before you offer a range, an option or a recommendation, read what the spec and the principles in `.loop/project.md` say about it.
 3. **Not worth fixing.** Minor, or the coder's own choice. Leave it, and say so in the result note.
 
+Then sort each candidate property from the cold read. Reject it when it is wrong, when a few examples prove it as well, or when it repeats a criterion. A candidate that restates what the bead asks for is routine: accept or reject it yourself. A candidate marked "new behavior" follows the rule for material and routine choices above, so a material one goes to the person with the other material questions.
+
 ## Step 5: Fix the bead
 
 Update the description, design and acceptance criteria with `bd update`. Use `--design-file` and `--body-file` for long text. Keep the bead as short as it can be: add what the coder needs, and do not restate the spec or the project rules.
+
+An accepted candidate property becomes a numbered acceptance criterion. It starts with "For any", names the inputs that it covers and those out of scope, and ends with "Prove it with a property test." If a criterion already states the rule with examples only, rewrite that criterion instead of adding one.
+
+A project with no property test library needs one for such a criterion. A new library is a dependency, so it is a material choice for the person. Without one, keep the rule in the criterion and name the example cases to test, in place of the closing sentence.
 
 If the review shows that the bead is two beads, tell the person and split it with them.
 
 ## Step 6: Record and hand over
 
-1. Add a note: `bd note <id> "Readiness review <date>: cold read <n> findings, <k> fixed in the bead, <a> settled by the agent, <q> decided by <person>, <m> left as minor. <one line on anything the person should know>"`. If the cold read ran on a different model than the coder, add "Cold read on <model>, not the coder's model."
+1. Add a note: `bd note <id> "Readiness review <date>: cold read <n> findings, <k> fixed in the bead, <a> settled by the agent, <q> decided by <person>, <m> left as minor, <p> properties accepted of <c> proposed. <one line on anything the person should know>"`. If the cold read ran on a different model than the coder, add "Cold read on <model>, not the coder's model."
 2. Tell the person what changed and what they decided.
 3. When the person agrees that the bead is ready, assign it: `bd update <id> --assignee=<coder>`.
 
