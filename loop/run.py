@@ -82,6 +82,7 @@ import threading
 import traceback
 from datetime import datetime
 from pathlib import Path
+from typing import NoReturn
 
 import config
 
@@ -146,7 +147,7 @@ def say(*lines: str) -> None:
         print(line, flush=True)
 
 
-def die(*lines: str) -> None:
+def die(*lines: str) -> NoReturn:
     say(*lines)
     raise SystemExit(1)
 
@@ -236,7 +237,6 @@ def freehand_provider_args(model: str) -> tuple[list[str], str]:
     die(
         f"ERROR: LOOP_ENGINE=freehand cannot choose a provider for model {model}; use a claude-*, gpt-* or gemini-* model"
     )
-    raise AssertionError  # die() does not return
 
 
 # The paths in the loop-engineering clone whose commits count as drift:
