@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 import run
+from _layout_helpers import FAKE_LSOF, FAKE_PS
 from _loop_toml import RUN_SH, write_loop_toml
-from test_harness_drift import lib_sh, loop_project
+from test_harness_drift import LIB_SH, lib_sh, loop_project
 from test_run_watchdog import (
     alive,
     claude_pid,
@@ -37,8 +38,6 @@ from test_update import (
     snapshot,
     stop,
 )
-
-LIB_SH = Path(__file__).parents[2] / "skills/dev-env-setup/scripts/lib.sh"
 
 # AC1: run.sh is a launcher.
 
@@ -172,7 +171,12 @@ def test_a_missing_agent_reports_127_and_the_loop_goes_on(tmp_path):
 
 @pytest.mark.parametrize("signum, code", [(signal.SIGTERM, 143), (signal.SIGHUP, 129)])
 def test_term_and_hup_stop_the_session_group(tmp_path, signum, code):
-    env = setup_loop(tmp_path, "/bin/sleep 300 &\nexec /bin/sleep 301\n")
+    # bash starts a background child with INT ignored, so the child sets INT
+    # back to its default: the group then stops on INT without the KILL grace.
+    env = setup_loop(
+        tmp_path,
+        "perl -e '$SIG{INT} = \"DEFAULT\"; sleep 300' &\nexec /bin/sleep 301\n",
+    )
     with start_loop(
         tmp_path, env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     ) as proc:
@@ -214,11 +218,16 @@ def project_loops(tmp_path: Path, project: Path, ps: list[str], lsof: str = ""):
     bin_dir.mkdir(exist_ok=True)
     (tmp_path / "ps.out").write_text("".join(f"{line}\n" for line in ps))
     (tmp_path / "lsof.out").write_text(lsof)
-    write_exe(bin_dir / "ps", f'cat "{tmp_path / "ps.out"}"\n')
-    write_exe(bin_dir / "lsof", f'cat "{tmp_path / "lsof.out"}"\n')
+    write_exe(bin_dir / "ps", FAKE_PS)
+    write_exe(bin_dir / "lsof", FAKE_LSOF)
     return subprocess.run(
         ["/bin/bash", "-c", 'source "$0"; project_loops "$1" .loop', LIB_SH, project],
-        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)},
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "FAKE_PS_OUT": str(tmp_path / "ps.out"),
+            "FAKE_LSOF_OUT": str(tmp_path / "lsof.out"),
+        },
         check=True,
         capture_output=True,
         text=True,

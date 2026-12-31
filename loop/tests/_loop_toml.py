@@ -85,12 +85,13 @@ def uv_body(other: str = "exit 1\n") -> str:
     return (
         '[ "$1" = run ] && shift\n'
         '[ "$1" = --quiet ] && shift\n'
-        'case "$1" in *run.py)\n'
-        '  export VIRTUAL_ENV="${TMPDIR:-/tmp}/fake-uv-env" UV="$0" UV_RUN_RECURSION_DEPTH=1\n'
-        '  export PATH="$VIRTUAL_ENV/bin:$PATH" ;;\n'
-        "esac\n"
-        f'case "$1" in *config.py | *run.py) exec "{sys.executable}" "$@" ;; esac\n'
-        + other
+        'case "$1" in\n'
+        "  *run.py)\n"
+        '    export VIRTUAL_ENV="${TMPDIR:-/tmp}/fake-uv-env" UV="$0" UV_RUN_RECURSION_DEPTH=1\n'
+        '    export PATH="$VIRTUAL_ENV/bin:$PATH"\n'
+        f'    exec "{sys.executable}" "$@" ;;\n'
+        f'  *config.py) exec "{sys.executable}" "$@" ;;\n'
+        "esac\n" + other
     )
 
 

@@ -307,10 +307,8 @@ def harness_label(engine: str, model: str) -> str:
     harness = {"claude": "cc", "fw": "cc@fw", "freehand": "fh"}.get(engine, engine)
     if model:
         return f"{harness}/{model}"
-    if engine == "codex":
-        return f"{harness}/codex default"
-    if engine == "agy":
-        return f"{harness}/agy default"
+    if engine in ("codex", "agy"):
+        return f"{harness}/{engine} default"
     return f"{harness}/?"
 
 
@@ -358,6 +356,14 @@ def session_line(engine: str, model: str, started: str) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
+def jq_text(value) -> str:
+    """A value as jq -r '... // empty' prints it: "" for null and false, a
+    string as it is, any other value as JSON."""
+    if value is None or value is False:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value)
+
+
 def json_ids(text: str) -> list[str]:
     """The ids that jq -r '.[].id // empty' prints for TEXT."""
     try:
@@ -374,22 +380,19 @@ def json_ids(text: str) -> list[str]:
     for item in items:
         if not isinstance(item, dict):
             break  # jq stops with an error at the first item that is no object
-        value = item.get("id")
-        if value is None or value is False:
-            continue
-        ids.append(value if isinstance(value, str) else json.dumps(value))
+        if value := jq_text(item.get("id")):
+            ids.append(value)
     return ids
 
 
-def group_alive(pgid: int, proc: subprocess.Popen | None = None) -> bool:
+def group_alive(proc: subprocess.Popen) -> bool:
     """Whether the process group still exists. On macOS, killpg raises
     PermissionError, not ProcessLookupError, while the group holds only a dead
     process that nobody waited for, so reap the agent first and count that
     case as gone."""
-    if proc is not None:
-        proc.poll()
+    proc.poll()
     try:
-        os.killpg(pgid, 0)
+        os.killpg(proc.pid, 0)
     except (ProcessLookupError, PermissionError):
         return False
     return True
@@ -446,7 +449,7 @@ class Watchdog:
         self.thread.start()
 
     def alive(self) -> bool:
-        return group_alive(self.proc.pid, self.proc)
+        return group_alive(self.proc)
 
     def elapsed(self) -> int | None:
         now = date_seconds()
@@ -650,6 +653,8 @@ class Loop:
                     f"ERROR: LOOP_ENGINE=freehand with model {self.model} needs {self.freehand_key_env} in the environment"
                 )
 
+        self.stream_log = bool(env.get("LOOP_STREAM_LOG"))
+        self.log_dir = env.get("LOOP_LOG_DIR") or "/tmp/loop-sessions"
         self.keep_awake = False
         if env.get("LOOP_KEEP_AWAKE"):
             if command_v("caffeinate"):
@@ -683,20 +688,15 @@ class Loop:
 
         # The snapshot of the bead states before a session: in the session
         # log folder, or in a temporary file that the stop removes.
-        if not self.notify_on:
-            pass
-        elif env.get("LOOP_STREAM_LOG"):
-            self.snapshot = f"{self.log_dir()}/notify-snapshot.json"
+        if self.notify_on and self.stream_log:
+            self.snapshot = f"{self.log_dir}/notify-snapshot.json"
             os.makedirs(os.path.dirname(self.snapshot) or ".", exist_ok=True)
-        else:
+        elif self.notify_on:
             fd, self.notify_tmp = tempfile.mkstemp(
                 prefix="loop-notify.", dir=env.get("TMPDIR") or "/tmp"
             )
             os.close(fd)
             self.snapshot = self.notify_tmp
-
-    def log_dir(self) -> str:
-        return os.environ.get("LOOP_LOG_DIR") or "/tmp/loop-sessions"
 
     # In pr mode the agents act as one GitHub account: ship.github_account in
     # loop.toml. The account that gh has active when the loop starts must not
@@ -706,9 +706,9 @@ class Loop:
     # the same account. Every failure stops the loop before the first session.
     # Never print the token.
     def pin_github_account(self) -> None:
-        account = self.values["GITHUB_ACCOUNT"]
         if self.values["SHIP_MODE"] != "pr":
             return
+        account = self.values["GITHUB_ACCOUNT"]
         code, token = capture(
             ["gh", "auth", "token", "--user", account], stderr=subprocess.DEVNULL
         )
@@ -809,8 +809,8 @@ class Loop:
             prompt = self.show_path(self.overlay_file)
         prompt = f"{self.show_path(self.prompt_file)} + {prompt}"
         logs = "off"
-        if os.environ.get("LOOP_STREAM_LOG"):
-            logs = self.show_path(self.log_dir())
+        if self.stream_log:
+            logs = self.show_path(self.log_dir)
         timeout = self.session_timeout if self.session_limit > 0 else "none"
         rows = [
             ("harness", self.label),
@@ -953,8 +953,8 @@ class Loop:
             bead = held[0]
         # bd is single-writer, so a human's interactive session can hold the
         # lock.
+        quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         for attempt in (1, 2, 3):
-            quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
             if run(["bd", "note", bead, note], **quiet) == 0:
                 say(f"Cost note on {bead}: {note}")
                 return
@@ -971,7 +971,7 @@ class Loop:
         LOOP_STREAM_LOG here. fw runs Claude Code and passes everything after
         -- to it, but it sets the model itself and rejects --model there."""
         model, effort = self.model, self.effort
-        stream = bool(os.environ.get("LOOP_STREAM_LOG"))
+        stream = self.stream_log
         if self.engine == "codex":
             cmd = [
                 "codex",
@@ -1038,7 +1038,6 @@ class Loop:
                 missing = isinstance(error, FileNotFoundError)
                 reason = "command not found" if missing else error.strerror
                 print(f"{cmd[0]}: {reason}", file=sys.stderr, flush=True)
-                proc = None
                 code = 127 if missing else 126
             finally:
                 DEFER_SIGNALS = False
@@ -1048,9 +1047,12 @@ class Loop:
             if self.session_limit > 0:
                 watchdog = Watchdog(proc, self.session_limit, start)
             if session_log:
-                with open_log(session_log) as log:
-                    sinks = [sys.stdout.buffer] + ([log] if log else [])
-                    copy_output(proc.stdout, sinks)
+                log = open_log(session_log)
+                try:
+                    copy_output(proc.stdout, [sys.stdout.buffer, *filter(None, [log])])
+                finally:
+                    if log is not None:
+                        log.close()
                 proc.stdout.close()
             code = exit_status(proc.wait())
             fired = watchdog.stop() if watchdog else False
@@ -1063,7 +1065,7 @@ class Loop:
             if watchdog is not None:
                 watchdog.stop(abort=True)
             if proc is not None:
-                stop_group(proc.pid, 10, lambda: group_alive(proc.pid, proc))
+                stop_group(proc.pid, 10, lambda: group_alive(proc))
             raise
 
     def prompt(self) -> str:
@@ -1118,12 +1120,11 @@ class Loop:
                 continue
             last_busy = None
 
-            to_stdout = {"stderr": subprocess.STDOUT}
             if in_progress > 0:
                 say("In-progress beads (claimed, not finished):")
                 run(
                     ["bd", "list", f"--assignee={agent}", "--status=in_progress"],
-                    **to_stdout,
+                    stderr=subprocess.STDOUT,
                 )
                 say("")
                 if os.environ.get("LOOP_SHOW_BEAD"):
@@ -1133,7 +1134,7 @@ class Loop:
                         say("")
             if ready > 0:
                 say("Ready beads (unclaimed, no blockers):")
-                run(["bd", "ready", f"--assignee={agent}"], **to_stdout)
+                run(["bd", "ready", f"--assignee={agent}"], stderr=subprocess.STDOUT)
                 say("")
 
             # The beads this agent holds as the session starts: the fallback
@@ -1153,8 +1154,8 @@ class Loop:
             # The session's exit code never stops the loop: one bad session
             # (API blip, rate limit, timeout) must not turn into a dead daemon.
             session_log = ""
-            if os.environ.get("LOOP_STREAM_LOG"):
-                log_dir = self.log_dir()
+            if self.stream_log:
+                log_dir = self.log_dir
                 os.makedirs(log_dir, exist_ok=True)
                 session_log = f"{log_dir}/{datetime.now():%Y%m%d-%H%M%S}.jsonl"
                 point_link(session_log, f"{log_dir}/current.jsonl")
@@ -1205,10 +1206,7 @@ def summary_field(summary: str, key: str) -> str:
         return ""
     if not isinstance(data, dict):
         return ""
-    value = data.get(key)
-    if value is None or value is False:
-        return ""
-    return (value if isinstance(value, str) else json.dumps(value)).rstrip("\n")
+    return jq_text(data.get(key)).rstrip("\n")
 
 
 def show_bead(bead: str) -> None:
@@ -1246,24 +1244,14 @@ def point_link(target: str, link: str) -> None:
     os.replace(tmp, link)
 
 
-class open_log:
+def open_log(path: str):
     """The session log, opened to append, or None with a warning when it
     cannot be opened: the session still runs, as with tee -a."""
-
-    def __init__(self, path: str) -> None:
-        self.path = path
-        self.file = None
-
-    def __enter__(self):
-        try:
-            self.file = open(self.path, "ab")
-        except OSError as error:
-            print(f"{self.path}: {error.strerror}", file=sys.stderr, flush=True)
-        return self.file
-
-    def __exit__(self, *_exc) -> None:
-        if self.file is not None:
-            self.file.close()
+    try:
+        return open(path, "ab")
+    except OSError as error:
+        print(f"{path}: {error.strerror}", file=sys.stderr, flush=True)
+        return None
 
 
 def clean_environment() -> None:
