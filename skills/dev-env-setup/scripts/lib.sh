@@ -197,8 +197,8 @@ harness_files() {
 # DIR/harness-files, plus loop/interactive.template.md, which update.sh renders
 # into CLAUDE.md and AGENTS.md, and skills/review-bead, which it installs into
 # .claude/. Without the list (an install from before loop/harness-files),
-# every commit under loop/ or skills/review-bead counts. run.sh holds the same
-# function, and a test checks that the two copies match.
+# every commit under loop/ or skills/review-bead counts. harness_paths in
+# loop/run.py returns the same text, and a test checks that the two agree.
 # Usage: HARNESS_PATHS=$(harness_paths DIR)
 harness_paths() {
     local name list="loop/interactive.template.md skills/review-bead"
@@ -215,8 +215,8 @@ harness_paths() {
 
 # The drift line for the stamp FILE, or nothing when the harness is current.
 # A missing stamp or clone, or a commit that the clone lacks, prints nothing.
-# run.sh holds the same text, because it cannot source this file. A test
-# checks that the two copies match.
+# drift_line in loop/run.py returns the same text, because it cannot source
+# this file. A test checks that the two agree.
 drift_line() {
     local commit clone count
     commit=$(sed -n 's/^commit=//p' "$1" 2>/dev/null | head -1)
@@ -303,8 +303,11 @@ check_engine() {
 # Print one line for each run.sh loop of the project at PROJECT, with the
 # harness installed in PROJECT/INSTALL, on this computer. A candidate has
 # run.sh (bare or as a path) as its first word, or as its second word after
-# bash or sh (including login shells). It belongs to this project if its
-# arguments name the install or its cwd is in a worktree. Loops of other
+# bash or sh (including login shells). run.sh execs uv run .loop/run.py, so a
+# loop of the new form is a process whose first word is python* or Python*
+# and whose second word ends in /.loop/run.py; its uv parent does not count.
+# A loop of the old form still shows run.sh. It belongs to this project if
+# its arguments name the install or its cwd is in a worktree. Loops of other
 # projects and loops on other computers do not count. It never stops a
 # process. Usage: project_loops PROJECT INSTALL
 project_loops() (
@@ -317,17 +320,24 @@ project_loops() (
     ps -Ao pid=,args= | while read -r pid args; do
         read -r first second _ <<<"$args"
         case "${first##*/}" in
-            bash | sh | -bash | -sh) script="$second" ;;
-            *) script="$first" ;;
+            python* | Python*)
+                case "$second" in */.loop/run.py) ;; *) continue ;; esac
+                ;;
+            *)
+                case "${first##*/}" in
+                    bash | sh | -bash | -sh) script="$second" ;;
+                    *) script="$first" ;;
+                esac
+                case "$script" in run.sh | */run.sh) ;; *) continue ;; esac
+                ;;
         esac
-        case "$script" in run.sh | */run.sh) ;; *) continue ;; esac
         case "$args" in
             *"$project/$install/"* | *"$project_real/$install/"*) echo "  PID $pid: $args" ;;
             *) echo "$pid $args" >>"$candidates" ;;
         esac
     done
     [ -s "$candidates" ] || exit 0
-    # The working directory of every other run.sh, as "PID CWD" lines, from
+    # The working directory of every other loop, as "PID CWD" lines, from
     # /proc on Linux or one lsof call on macOS.
     if [ -d /proc/self ]; then
         while read -r pid args; do

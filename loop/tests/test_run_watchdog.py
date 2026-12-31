@@ -194,6 +194,7 @@ def test_ctrl_c_stops_the_session_and_the_watchdog(tmp_path):
     assert str(tmp_path / ".loop/run.sh") not in out, (
         "run.sh or its watchdog is still running"
     )
+    assert str(tmp_path / ".loop/run.py") not in out, "run.py is still running"
 
 
 @pytest.mark.parametrize("value", ["2x", "h", "1.5h", "-1h", "2 h", "1hm"])

@@ -2,8 +2,9 @@
 
 run.sh, layout.sh, worktrees.sh, bootstrap.sh and update.sh read loop.toml
 through `uv run --quiet .../config.py`. The tests put a fake uv first on PATH.
-It runs config.py with the Python that runs pytest, so that no test needs the
-real uv, and passes every other script to a body that the test chooses.
+It runs config.py and run.py with the Python that runs pytest, so that no test
+needs the real uv, and passes every other script to a body that the test
+chooses.
 """
 
 import importlib.util
@@ -14,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
 RUN_SH = ROOT / "loop/run.sh"
+RUN_PY = ROOT / "loop/run.py"
 CONFIG_PY = ROOT / "loop/config.py"
 
 _spec = importlib.util.spec_from_file_location("loop_config", CONFIG_PY)
@@ -63,23 +65,32 @@ def write_loop_toml(path: Path, values: dict[str, str | None] | None = None) -> 
 
 
 def install_run_sh(harness: Path, values: dict[str, str | None] | None = None) -> Path:
-    """Copy run.sh and config.py into HARNESS, write loop.toml beside them,
-    and return the path of the copied run.sh."""
+    """Copy run.sh, run.py and config.py into HARNESS, write loop.toml beside
+    them, and return the path of the copied run.sh."""
     harness.mkdir(parents=True, exist_ok=True)
     shutil.copy(RUN_SH, harness / "run.sh")
+    shutil.copy(RUN_PY, harness / "run.py")
     shutil.copy(CONFIG_PY, harness / "config.py")
     write_loop_toml(harness / "loop.toml", values)
     return harness / "run.sh"
 
 
 def uv_body(other: str = "exit 1\n") -> str:
-    """The body of a fake uv. OTHER runs every script but config.py, with the
-    script and its arguments in $@. By default every other script fails, so
-    that notify.py check turns the notifications off."""
+    """The body of a fake uv. OTHER runs every script but config.py and
+    run.py, with the script and its arguments in $@. By default every other
+    script fails, so that notify.py check turns the notifications off.
+
+    For run.py, the fake sets VIRTUAL_ENV, UV and UV_RUN_RECURSION_DEPTH and
+    puts $VIRTUAL_ENV/bin first on PATH, as the real uv run does."""
     return (
         '[ "$1" = run ] && shift\n'
         '[ "$1" = --quiet ] && shift\n'
-        f'case "$1" in *config.py) exec "{sys.executable}" "$@" ;; esac\n' + other
+        'case "$1" in *run.py)\n'
+        '  export VIRTUAL_ENV="${TMPDIR:-/tmp}/fake-uv-env" UV="$0" UV_RUN_RECURSION_DEPTH=1\n'
+        '  export PATH="$VIRTUAL_ENV/bin:$PATH" ;;\n'
+        "esac\n"
+        f'case "$1" in *config.py | *run.py) exec "{sys.executable}" "$@" ;; esac\n'
+        + other
     )
 
 

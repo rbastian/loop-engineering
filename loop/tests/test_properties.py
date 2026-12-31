@@ -13,8 +13,10 @@ tmp_path, monkeypatch and capsys.
 
 import io
 import json
+import os
 import shlex
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import UTC, date, datetime
@@ -24,6 +26,7 @@ from unittest.mock import patch
 
 import config
 import metrics
+import run
 import watch
 from _loop_toml import write_loop_toml
 from hypothesis import given
@@ -279,3 +282,68 @@ def test_drain_gives_the_same_lines_for_any_chunks(text, data):
     bounds = [0, *cuts, len(text)]
     chunks = [text[a:b] for a, b in pairwise(bounds)]
     assert drained(chunks) == drained([text])
+
+
+# --- run.py ------------------------------------------------------------------
+
+# The seconds in one unit of each suffix of LOOP_SESSION_TIMEOUT.
+UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+SUFFIX = st.sampled_from(sorted(UNIT))
+
+
+@given(st.integers(0, 10**9), st.integers(0, 5), SUFFIX)
+def test_a_whole_number_with_a_suffix_is_its_seconds(number, zeros, suffix):
+    text = "0" * zeros + str(number) + suffix
+    assert run.duration_seconds(text) == number * UNIT[suffix]
+
+
+@given(st.integers(10**9 + 1, 10**40), SUFFIX)
+def test_a_larger_number_is_accepted_as_today(number, suffix):
+    assert run.duration_seconds(str(number) + suffix) == number * UNIT[suffix]
+
+
+def is_duration(text: str) -> bool:
+    """ASCII digits with at most one suffix s, m, h or d."""
+    digits = text[:-1] if text[-1:] in ("s", "m", "h", "d") else text
+    return digits != "" and all(c in "0123456789" for c in digits)
+
+
+# Any text, and text close to a duration: digits from other scripts, an
+# underscore, a sign, spaces, a newline, a fraction or a second suffix.
+NEAR_DURATION = st.lists(
+    st.sampled_from(["1", "0", "9", "s", "m", "h", "d", "１", "٣", "_", "-", "+"])
+    | st.sampled_from([" ", "\n", "\t", ".", "x", "ms", "hd", "\x00"]),
+    max_size=6,
+).map("".join)
+
+
+@given(st.text() | NEAR_DURATION)
+def test_any_other_text_is_rejected(text):
+    if not is_duration(text):
+        assert run.duration_seconds(text) is None
+
+
+@given(st.lists(st.binary(), max_size=8))
+def test_the_log_and_stdout_get_exactly_the_bytes_of_the_agent(chunks):
+    """copy_output copies the agent's stdout to the loop's stdout and to the
+    session log after its loop.session line, whatever the bytes are."""
+    data = b"".join(chunks)
+    head = run.session_line("claude", "claude-opus-5-5", "2026-12-31T10:00:00+0100")
+    read_end, write_end = os.pipe()
+
+    def agent() -> None:
+        with os.fdopen(write_end, "wb", buffering=0) as pipe:
+            for chunk in chunks:
+                pipe.write(chunk)
+
+    writer = threading.Thread(target=agent)
+    writer.start()
+    with tempfile.TemporaryDirectory() as tmp:
+        log_path = Path(tmp) / "session.jsonl"
+        log_path.write_bytes(head)
+        stdout = io.BytesIO()
+        with os.fdopen(read_end, "rb") as source, log_path.open("ab") as log:
+            run.copy_output(source, [stdout, log])
+        writer.join()
+        assert stdout.getvalue() == data
+        assert log_path.read_bytes() == head + data

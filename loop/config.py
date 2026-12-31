@@ -186,14 +186,24 @@ def _get(values: dict, path: str) -> str:
     return values[table][key]
 
 
+def shell_values(values: dict) -> dict[str, str]:
+    """The value of each shell name, in the order of SHELL_NAMES."""
+    return {name: _get(values, path) for name, path in SHELL_NAMES.items()}
+
+
 def _shell_lines(values: dict, quote: bool) -> list[str]:
     lines = []
-    for name, path in SHELL_NAMES.items():
-        value = _get(values, path)
+    for name, value in shell_values(values).items():
         if quote:
             value = "'" + value.replace("'", "'\\''") + "'"
         lines.append(f"{name}={value}")
     return lines
+
+
+def roles_block(values: dict) -> str:
+    """The Roles and paths prompt block, without a final newline."""
+    lines = _shell_lines(values, quote=False)
+    return "\n".join(["## Roles and paths", "", "```bash", *lines, "```"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -226,8 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "export":
         print("\n".join(_shell_lines(values, quote=True)))
     elif args.command == "roles":
-        lines = _shell_lines(values, quote=False)
-        print("\n".join(["## Roles and paths", "", "```bash", *lines, "```"]))
+        print(roles_block(values))
     return 0
 
 

@@ -128,7 +128,8 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 
 | File | Purpose |
 |---|---|
-| `run.sh` | The loop. It polls beads for work assigned to one agent name and starts one headless session per iteration. Every agent uses the same script with its own prompt. |
+| `run.sh` | The command that starts the loop. It starts `run.py` through `uv run`. Every agent uses the same script with its own prompt. |
+| `run.py` | The loop. It polls beads for work assigned to one agent name and starts one headless session per iteration. It is Python 3.13 with no dependencies. |
 | `CODER.md` | The coder's prompt: the loop protocol for the coder role. |
 | `REVIEWER.md` | The reviewer's prompt: the loop protocol for the reviewer role. |
 | `project.template.md` | The template for `.loop/project.md`, the project overlay. It holds prose only. |
@@ -581,7 +582,7 @@ Stop both the shell loop and its headless session before restarting. Ctrl-C on a
 2. From another terminal, list candidate agent processes:
 
    ```bash
-   pgrep -fl '.loop/run.sh|claude|codex'
+   pgrep -fl '.loop/run.sh|.loop/run.py|claude|codex'
    ```
 
 3. Identify each old session by its working directory and parent process. Replace `12345` with a candidate process ID:

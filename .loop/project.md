@@ -37,10 +37,11 @@ There are no exceptions to the rule that agents do not write in the primary chec
 
 ## Tech stack
 
-- Bash for `loop/run.sh` and the setup scripts in `skills/dev-env-setup/scripts/`. They must run on macOS bash 3.2 and BSD tools.
+- Bash for the `loop/run.sh` launcher and the setup scripts in `skills/dev-env-setup/scripts/`. They must run on macOS bash 3.2 and BSD tools.
+- Python 3.13 for `loop/run.py`, the loop that `loop/run.sh` starts through `uv`. It has no dependencies.
 - Python 3.13 for `loop/watch.py`, run through `uv`. It uses Rich.
 - Markdown for the prompts (`loop/CODER.md`, `loop/REVIEWER.md`, `loop/project.template.md`), the skill (`skills/dev-env-setup/SKILL.md`) and the READMEs
-- pytest and ruff. The tests are in `loop/tests/` and cover `watch.py`. No tests cover `run.sh` or the setup scripts yet
+- pytest and ruff. The tests are in `loop/tests/` and cover `watch.py` and `run.py`. No tests cover the setup scripts yet
 - The scripts call `bd`, `git`, `gh`, `jq`, `claude`, `codex`, `herdr` and `timeout`/`gtimeout`
 
 ## Key directories
@@ -73,4 +74,4 @@ GitHub, through `gh` as the account `rbastian` and `git` over the `origin` remot
 
 Always run the default method for your engine on every branch: the `/code-review` skill at high effort on `claude`, or `codex exec review` on `codex`. The checks below add to that method. They never replace it. In the `Review summary:` note, give the number of findings that the default method returned.
 
-If the branch changes `loop/run.sh` or a script in `skills/dev-env-setup/scripts/`, no test covers it, so read the diff line by line for bash 3.2 and BSD portability, quoting and `set -euo pipefail` traps. Run the changed path by hand in a scratch git repository when you can do so without the network. If the branch changes a prompt, check that `loop/README.md` and the top-level `README.md` still agree with it.
+If the branch changes `loop/run.sh` or a script in `skills/dev-env-setup/scripts/`, read the diff line by line for bash 3.2 and BSD portability, quoting and `set -euo pipefail` traps. Run the changed path by hand in a scratch git repository when you can do so without the network. If the branch changes a prompt, check that `loop/README.md` and the top-level `README.md` still agree with it.
