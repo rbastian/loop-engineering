@@ -50,3 +50,12 @@ def reporter_for(
     if reporter is None:
         return None
     return reporter(engine=engine, estimate=estimate, cwd=cwd, model=model)
+
+
+def has_clock(engine: str) -> bool:
+    """Whether the engine's events carry a clock of their own.
+
+    An engine with no reporter reads as one that does: its log is ignored.
+    """
+    reporter = REPORTERS.get(engine)
+    return reporter is None or reporter.has_clock

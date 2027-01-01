@@ -34,7 +34,6 @@ Usage:
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -46,6 +45,7 @@ from typing import ClassVar
 from watcher import classify as _classify_mod
 from watcher import events as shared
 from watcher import pricing as _pricing
+from watcher import summary as _summary
 from watcher.classify import (  # noqa: F401  re-exported for the tests
     BASH_RULES,
     CHANGE_TOOLS,
@@ -55,17 +55,27 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     SKILL_STYLE,
     _read_detail,
     _targets,
+    bead_patterns,
     classify_command,
 )
-from watcher.core import NO_FIGURE_ENGINES, cost_wording, fold
+from watcher.core import HARNESS as _HARNESS
+from watcher.core import (
+    NO_FIGURE_ENGINES,
+    SESSION_KINDS,
+    cost_wording,
+    ctx_parts,
+    fold,
+)
+from watcher.core import elapsed as _elapsed
+from watcher.core import label as _label
+from watcher.core import model_label as _model_label
 from watcher.pricing import EFFORT_SUFFIX, MODEL_SUFFIX  # noqa: F401
 from watcher.reporters import REPORTERS, reporter_for
+from watcher.reporters import has_clock as _has_clock
 
 LOG_DIR = Path(os.environ.get("LOOP_LOG_DIR", "/tmp/loop-sessions"))
 # The loop being watched. Resolved once, by main, from --agent or LOG_DIR.
 AGENT = "Ralph"
-# The type of run.sh's first log line. Logs from before lpe-wh5 use the old one.
-SESSION_KINDS = ("loop.session", "ralph.session")
 POLL_SECONDS = 0.4
 STATUS_SECONDS = 120
 # How often the pinned footer repaints with nothing new to show. A finished
@@ -75,15 +85,6 @@ REPAINT_SECONDS = 30
 RULE = "\u2500" * 74
 # The body line that opens a session, whichever engine wrote it.
 SESSION_MARK = "\u2500\u2500 session \u2500\u2500"
-# The part of a bead ID after its prefix: a hash of 3 to 8 characters (bd
-# makes hashes longer as a database grows), and child numbers to any depth, as
-# in lpe-3or.1.2.
-HASH = r"-[a-z0-9]{3,8}(?:\.\d+)*"
-# The prefix when --prefix does not name it. bd accepts prefixes such as my-app,
-# my_app and app2, so the prefix takes as much as it can and the hash is the
-# last segment. A hyphenated word before an ID can still be read as part of
-# it, which is why the warning below asks for --prefix (lpe-7fn).
-ANY_PREFIX = r"[a-z][a-z0-9_-]*"
 PREFIX_WARNING = (
     "watch: no --prefix given, so bead names can be wrong;"
     " pass --prefix with the project's bead prefix"
@@ -94,36 +95,15 @@ def use_prefix(prefix: str | None) -> None:
     """Build the three patterns that name a bead, for one prefix or for any.
 
     main calls this once with --prefix. The import below sets the default, so
-    the patterns exist for a caller that never runs main.
+    the patterns exist for a caller that never runs main. The patterns live in
+    watcher/classify.py.
     """
-    global CLAIM_RE, REVIEW_RE, TAG_RE
-    bead = (re.escape(prefix) if prefix else ANY_PREFIX) + HASH
-    # Ralph's claim, read from the ID argument of `bd update`. A wide hash also
-    # matches hyphenated words such as re-review, so a search over the whole
-    # command can return a word that comes before the ID (lpe-708).
-    CLAIM_RE = re.compile(rf"bd update\s+({bead})\b")
-    # Alice's first write on every review (.loop/REVIEWER.md). Matched down to
-    # the marker text and the bead's position as `bd note`'s argument: she also
-    # writes notes that quote OTHER beads, and those must not move the header.
-    # A round that the human resumes after `Review not run` is `restarted`.
-    # A session after a rebase, a merge-wait or an escalation decision keeps
-    # the round and writes a `resumed` note (lpe-kls).
-    REVIEW_RE = re.compile(
-        rf"""bd note\s+({bead})\s+["']?Review round \d+ (?:started|restarted|resumed)"""
-    )
-    # Ralph's commit tag, read from between the brackets rather than from
-    # anywhere in the command. A commit subject carries ordinary hyphenated
-    # words — mid-log, set-up, add-on — and a bead pattern matches those too,
-    # so a search over the whole command returns the first one of them
-    # instead of the tag (agents-8vr).
-    TAG_RE = re.compile(rf"\[({bead})\]")
+    global PREFIX, BEADS
+    PREFIX = prefix
+    BEADS = bead_patterns(prefix)
 
 
 use_prefix(None)
-# A git commit that starts a command: at its start, or after `&&`, `;` or a
-# line break. One that follows a quote or a paren is text inside a string — a
-# heredoc edit of the watcher's own tests is full of them (agents-ejc).
-COMMIT_START_RE = re.compile(r"(?:^|&&|;|\n)\s*git commit\b")
 # --replay reads a log that finished long ago. Codex events carry no clock of
 # their own, so their arrival time belongs to the replay rather than to the
 # session, and a plausible wrong time is worse than a blank.
@@ -149,26 +129,9 @@ def agent_name(log_dir: Path) -> str:
 
 
 def bead_in(command: str) -> str | None:
-    """The bead a command names, where it names one beyond doubt.
-
-    Three commands qualify, one per agent-shaped moment: Ralph's claim, the tag
-    on his git commit, and Alice's review-round note. Everything else that mentions a
-    bead — `bd show`, a filed bug, a finding that cites another issue — is a
-    guess, and a wrong bead in the header is worse than none.
-
-    The claim is read before the tag because Ralph chains it with the writes
-    that follow, and one of those may quote an unrelated bead in brackets. The
-    bead he claimed is the session's, whatever else the chain goes on to name.
-    """
-    if found := REVIEW_RE.search(command):
-        return found.group(1)
-    if "--claim" in command and (found := CLAIM_RE.search(command)):
-        return found.group(1)
-    if (start := COMMIT_START_RE.search(command)) and (
-        found := TAG_RE.search(command, start.start())
-    ):
-        return found.group(1)
-    return None
+    """The bead a command names beyond doubt, for the prefix of use_prefix
+    (watcher.classify.bead_in)."""
+    return _classify_mod.bead_in(command, BEADS)
 
 
 # What each session log this watcher has followed cost, keyed by log name.
@@ -253,22 +216,6 @@ def age_since(moment: datetime, now: datetime | None = None) -> str:
     return f"{days}d {hours}h"
 
 
-def ctx_parts(context: int, cached: int, inputs: int | None) -> list[str]:
-    """The input side of a footer or a cost note.
-
-    Codex reports its cached input beside the rest; the Claude path sums
-    cache reads into `context` instead, so it has no share to break out.
-    Freehand reports the whole session's input and no context size, so its
-    context reads `?`.
-    """
-    shown = (
-        f"{context / 1000:.0f}k ctx" if inputs is None else f"{inputs / 1000:.0f}k in"
-    )
-    if cached:
-        shown += f" ({cached / 1000:.0f}k cached)"
-    return [shown] if inputs is None else [shown, "? ctx"]
-
-
 class Session:
     """Running totals for ONE session log.
 
@@ -330,42 +277,18 @@ class Session:
         # Whether the log was said to have an engine with no reporter.
         self.warned = False
 
-    # The harness of each engine, for `label`: the agent CLI that wrote the
-    # log, then @<provider> when the requests go to a provider that is not the
-    # CLI's own. cc is Claude Code and fw is Fireworks, short for the
-    # half-width watcher panes. A later engine adds one entry here.
-    HARNESS: ClassVar[dict[str, str]] = {
-        "claude": "cc",
-        "codex": "codex",
-        "agy": "agy",
-        "fw": "cc@fw",
-        "freehand": "fh",
-    }
+    # The harness of each engine, for `label` (watcher.core.HARNESS).
+    HARNESS: ClassVar[dict[str, str]] = _HARNESS
 
     @property
     def label(self) -> str:
-        """Where the session runs, <harness>[@<provider>]/<model>.
-
-        For example cc/claude-opus-5-5 or cc@fw/deepseek-flash-latest[1m]. An
-        engine missing from HARNESS shows its own name as the harness.
-        """
-        return f"{self.HARNESS.get(self.engine, self.engine)}/{self.model_label}"
+        """Where the session runs, <harness>[@<provider>]/<model>."""
+        return _label(self.engine, self.model)
 
     @property
     def model_label(self) -> str:
-        """The model for the header.
-
-        Codex and Antigravity name no model in their own JSON, so run.sh passes
-        what it gave on the command line — and an empty one there is a fact
-        rather than a gap: no model flag was passed, so the CLI used its
-        default. A Claude log with no model yet is still a watcher that has not
-        read the init event.
-        """
-        if self.model:
-            return self.model
-        if not self.has_clock:
-            return f"{self.engine} default"
-        return "?"
+        """The model for the header (watcher.core.model_label)."""
+        return _model_label(self.engine, self.model)
 
     @property
     def has_clock(self) -> bool:
@@ -373,8 +296,7 @@ class Session:
 
         An engine with no reporter reads as one that does: its log is ignored.
         """
-        reporter = REPORTERS.get(self.engine)
-        return reporter is None or reporter.has_clock
+        return _has_clock(self.engine)
 
     @property
     def cost(self) -> float | None:
@@ -418,15 +340,7 @@ class Session:
     def elapsed(self) -> str:
         """From the start to the last closing event, else to the last event
         read. Bookkeeping written after the result does not count."""
-        end = self.result_at or self.last
-        if not (self.first and end):
-            return "?"
-        seconds = max(int((end - self.first).total_seconds()), 0)
-        return (
-            f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
-            if seconds >= 3600
-            else f"{seconds // 60}m{seconds % 60:02d}s"
-        )
+        return _elapsed(self.first, self.result_at or self.last)
 
     def totals(self) -> str:
         """The counters line. Cost comes last on purpose: the pinned footer is
@@ -1105,82 +1019,29 @@ def replay(path: Path) -> None:
 
 
 def cost_note(summary: dict, *, cost_kind: str | None, reports_tools: bool) -> str:
-    """The bead note run.sh appends after a session: who ran, on what, for how much.
-
-    Worded so it can never be read as a status marker: CODER.md and REVIEWER.md
-    route on the last marker in a bead's notes, and this note lands after the
-    agent's own. Codex on a ChatGPT plan reports tokens and no dollar figure,
-    and says so rather than printing $0.00. Claude Code has no price for the
-    Fireworks model of an fw session, so its figure is left out
-    (watcher.core.cost_wording).
-    """
-    engine = summary["engine"]
-    cost = cost_wording(
-        engine, cost_kind, "note", summary["cost"], summary["prices_of"]
-    )
-    parts = [summary["agent"], summary["label"], cost]
-    if summary["elapsed"] != "?":
-        parts.append(f"{summary['elapsed']} wall")
-    parts.append(f"{summary['turns']} turns")
-    # A harness that reports a tool count of its own has it in its note.
-    if reports_tools:
-        parts.append(f"{summary['tools']} tools")
-    parts += [
-        f"{summary['output'] / 1000:.1f}k out",
-        f"{summary['thinking'] / 1000:.1f}k think",
-        *ctx_parts(summary["context"], summary["cached"], summary["inputs"]),
-    ]
-    return "Session cost: " + ", ".join(parts)
+    """The Session cost: note of a summary (watcher.summary.cost_note)."""
+    return _summary.cost_note(summary, cost_kind=cost_kind, reports_tools=reports_tools)
 
 
 def summarize(path: Path) -> dict:
     """What one finished session log says about its session, for run.sh.
 
-    The agent cannot record its own cost: the figure arrives in the closing
-    event, after the agent has exited. So run.sh calls this once the session
-    is over and writes the note itself. The log is folded through `tally`
-    alone, the path the catch-up takes, so the bead, model, cost and tokens
-    are the ones the watcher reported.
-
-    `note` is None when the log never reached its closing event — a crash or
-    a timeout. A partial figure on a bead reads as the whole session's, which
-    is worse than no note. `bead` can be None while `note` is not: a resumed
-    session may never claim, tag or review, and run.sh knows which bead the
-    agent held when the session started.
+    The work is watcher.summary.summarize's. This wrapper folds the log into a
+    new SESSION, with the prefix of use_prefix and the prices of PRICES_PATH,
+    and records the session's figure in COSTS, as a replay of the log would.
     """
     global SESSION, REPLAYING
     REPLAYING = True
     SESSION = Session(path.name)
-    with open(path, encoding="utf-8", errors="replace") as fp:
-        for line in fp:
-            if line.strip():
-                feed(line, tally)
-    flush_reporter(show=False)
-    summary = {
-        "bead": SESSION.bead,
-        "agent": AGENT,
-        "engine": SESSION.engine,
-        "model": SESSION.model_label,
-        "label": SESSION.label,
-        "cost": SESSION.cost,
-        "prices_of": SESSION.prices_of,
-        "elapsed": SESSION.elapsed(),
-        "turns": SESSION.turns,
-        "tools": SESSION.tools,
-        "output": SESSION.output,
-        "thinking": SESSION.thinking,
-        "context": SESSION.context,
-        "cached": SESSION.cached,
-        "inputs": SESSION.inputs,
-        "closed": SESSION.closed,
-    }
-    summary["note"] = (
-        cost_note(
-            summary, cost_kind=SESSION.cost_kind, reports_tools=SESSION.reports_tools
-        )
-        if summary["closed"]
-        else None
+    summary = _summary.summarize(
+        path, AGENT, prefix=PREFIX, estimate=estimate, session=SESSION
     )
+    if summary["cost"] is not None:
+        COSTS[SESSION.name] = summary["cost"]
+    else:
+        COSTS.pop(SESSION.name, None)
+    if SESSION.engine in NO_FIGURE_ENGINES:
+        UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
     return summary
 
 

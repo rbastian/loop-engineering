@@ -1,6 +1,7 @@
 """Command classification: one tool call to a (phase, label, detail) line."""
 
 import re
+from typing import NamedTuple
 
 # (phase, label, pattern) against a Bash command string, first match wins.
 # Phases mirror .loop/CODER.md; ordering matters because a single command can
@@ -177,3 +178,76 @@ def classify_command(command: str) -> tuple[str, str, str]:
             )
             return phase, label, detail
     return "-", "shell", bare[:96]
+
+
+# --- bead detection ---------------------------------------------------------
+# The part of a bead ID after its prefix: a hash of 3 to 8 characters (bd
+# makes hashes longer as a database grows), and child numbers to any depth, as
+# in lpe-3or.1.2.
+HASH = r"-[a-z0-9]{3,8}(?:\.\d+)*"
+# The prefix when --prefix does not name it. bd accepts prefixes such as my-app,
+# my_app and app2, so the prefix takes as much as it can and the hash is the
+# last segment. A hyphenated word before an ID can still be read as part of
+# it, which is why watch.py warns when no --prefix is given (lpe-7fn).
+ANY_PREFIX = r"[a-z][a-z0-9_-]*"
+# A git commit that starts a command: at its start, or after `&&`, `;` or a
+# line break. One that follows a quote or a paren is text inside a string — a
+# heredoc edit of the watcher's own tests is full of them (agents-ejc).
+COMMIT_START_RE = re.compile(r"(?:^|&&|;|\n)\s*git commit\b")
+
+
+class BeadPatterns(NamedTuple):
+    """The three patterns that name a bead, for one prefix or for any."""
+
+    claim: re.Pattern
+    review: re.Pattern
+    tag: re.Pattern
+
+
+def bead_patterns(prefix: str | None) -> BeadPatterns:
+    bead = (re.escape(prefix) if prefix else ANY_PREFIX) + HASH
+    return BeadPatterns(
+        # Ralph's claim, read from the ID argument of `bd update`. A wide hash
+        # also matches hyphenated words such as re-review, so a search over
+        # the whole command can return a word that comes before the ID
+        # (lpe-708).
+        claim=re.compile(rf"bd update\s+({bead})\b"),
+        # Alice's first write on every review (.loop/REVIEWER.md). Matched down
+        # to the marker text and the bead's position as `bd note`'s argument:
+        # she also writes notes that quote OTHER beads, and those must not move
+        # the header. A round that the human resumes after `Review not run` is
+        # `restarted`. A session after a rebase, a merge-wait or an escalation
+        # decision keeps the round and writes a `resumed` note (lpe-kls).
+        review=re.compile(
+            rf"""bd note\s+({bead})\s+["']?Review round \d+ (?:started|restarted|resumed)"""
+        ),
+        # Ralph's commit tag, read from between the brackets rather than from
+        # anywhere in the command. A commit subject carries ordinary hyphenated
+        # words — mid-log, set-up, add-on — and a bead pattern matches those
+        # too, so a search over the whole command returns the first one of them
+        # instead of the tag (agents-8vr).
+        tag=re.compile(rf"\[({bead})\]"),
+    )
+
+
+def bead_in(command: str, patterns: BeadPatterns) -> str | None:
+    """The bead a command names, where it names one beyond doubt.
+
+    Three commands qualify, one per agent-shaped moment: Ralph's claim, the tag
+    on his git commit, and Alice's review-round note. Everything else that mentions a
+    bead — `bd show`, a filed bug, a finding that cites another issue — is a
+    guess, and a wrong bead in the header is worse than none.
+
+    The claim is read before the tag because Ralph chains it with the writes
+    that follow, and one of those may quote an unrelated bead in brackets. The
+    bead he claimed is the session's, whatever else the chain goes on to name.
+    """
+    if found := patterns.review.search(command):
+        return found.group(1)
+    if "--claim" in command and (found := patterns.claim.search(command)):
+        return found.group(1)
+    if (start := COMMIT_START_RE.search(command)) and (
+        found := patterns.tag.search(command, start.start())
+    ):
+        return found.group(1)
+    return None
