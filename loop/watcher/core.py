@@ -6,7 +6,9 @@ the totals of one log and `Watcher` the state of one watcher process: the
 session it follows, the cost table that outlives each log, the bead prefix.
 Neither keeps anything at module level, so two watchers in one process do not
 mix. The screen is watcher/render.py's, and the bd lookup of a bead's title is
-the caller's `title_of`.
+the caller's `title_of`. The end of the file reads a log a line at a time for
+watch.py: `catch_up`, `drain` and `pump` hand each line to a callback, and
+`replay` and `follow` feed those lines to a Watcher and a duck-typed renderer.
 """
 
 import json
@@ -675,3 +677,139 @@ class Watcher:
                     self.costs[session.name] = event.cost
                 elif event.cost_kind == "unknown":
                     self.costs.pop(session.name, None)
+
+
+# --- reading a log a line at a time ------------------------------------------
+
+POLL_SECONDS = 0.4
+PREFIX_WARNING = (
+    "watch: no --prefix given, so bead names can be wrong;"
+    " pass --prefix with the project's bead prefix"
+)
+
+
+def agent_name(log_dir: Path) -> str:
+    """The agent a log directory belongs to: /tmp/alice-sessions -> "Alice".
+
+    One watcher serves both loops, and the directory is the only thing that
+    already tells them apart — run.sh gives each loop its own LOOP_LOG_DIR
+    precisely so their `current.jsonl` symlinks cannot collide. Anything that
+    is not named for a loop is Ralph's, since his is the default.
+    """
+    loop = log_dir.name.removesuffix("-sessions")
+    # removesuffix hands back the whole name when the suffix is absent, so this
+    # catches both "not named for a loop" and a directory called just
+    # `-sessions`. Either way it is Ralph's: his is run.sh's default. So is
+    # /tmp/loop-sessions, run.sh's default folder.
+    if loop in ("", "loop", log_dir.name):
+        return "Ralph"
+    return loop.capitalize()
+
+
+def catch_up(fp, on_line: Callable[[str], Any]) -> str:
+    """Hand a log's existing whole lines to `on_line`, which folds without
+    printing.
+
+    A watcher is opened long after the session started, so the init event
+    carrying the model and the claim carrying the bead are already far above
+    the live edge. Folding them alone gives the header its three values and
+    the session its real start time, while what gets PRINTED still begins at
+    the edge, which is why the reader opened it.
+
+    Returns the unfinished trailing line for `drain` to carry: the file is
+    appended to while this reads it, so seeking to the end afterwards would
+    skip whatever arrived in between.
+
+    Read a line at a time rather than through `drain`, whose single `fp.read()`
+    is sized for the delta between two polls: a session log is megabytes by the
+    time anyone attaches, and holding all of it at once costs this long-lived
+    process several times the memory for no gain.
+    """
+    tail = ""
+    for line in fp:
+        if not line.endswith("\n"):
+            tail = line  # the live edge, mid-write; `drain` finishes it
+            break
+        on_line(line)
+    return tail
+
+
+def drain(fp, buffer: str, on_line: Callable[[str], Any]) -> str:
+    """Hand each whole, non-blank line from fp to `on_line`, returning the
+    unfinished tail.
+
+    A partial trailing line is normal — the file is being appended to while we
+    read it — so an undecodable tail is buffered and retried rather than
+    reported as an error.
+    """
+    buffer += fp.read()
+    while "\n" in buffer:
+        line, buffer = buffer.split("\n", 1)
+        if line.strip():
+            on_line(line)
+    return buffer
+
+
+def pump(fp, on_line: Callable[[str], Any]) -> None:
+    """Drain fp until EOF. Same code for a live pipe and a finished file."""
+    while line := fp.readline():
+        if line.strip():
+            on_line(line)
+
+
+def replay(path: Path, watcher: Watcher, renderer: Any) -> None:
+    """Print a finished log through `renderer`, then its footer."""
+    watcher.replaying = True
+    watcher.open_log(path.name)
+    with open(path, encoding="utf-8", errors="replace") as fp:
+        pump(fp, lambda line: watcher.feed(line, renderer=renderer))
+    watcher.flush(renderer)
+    renderer.flush_pending()
+    renderer.pinned.stop()
+    renderer.footer(watcher.session)
+
+
+def follow(
+    path_of: Callable[[], Path | None],
+    watcher: Watcher,
+    renderer: Any,
+    *,
+    from_start: bool = False,
+) -> None:
+    """Tail whatever path_of() returns, restarting when it moves.
+
+    Prints from the end by default, like `tail -f`: a session log is hundreds
+    of kilobytes by the time anyone thinks to watch it, and replaying all of it
+    to reach the live edge buries the thing you opened this to see. The lines
+    above the edge are still COUNTED, by `catch_up`, or the header would report
+    the attach rather than the session. --from-start prints them too.
+
+    Each target gets its own session, so a watcher left running through a
+    `current.jsonl` rollover reports the log it is watching now.
+    """
+    while True:
+        target = path_of()
+        if target is None:
+            # No log yet: still paint, or --tui shows a blank screen until one.
+            renderer.pinned.tick()
+            time.sleep(POLL_SECONDS)
+            continue
+        watcher.flush(renderer)
+        renderer.add(f"\u2500\u2500 watching {target.name} \u2500\u2500")
+        renderer.flush_pending()  # the previous log's held line, under its own clock
+        watcher.open_log(target.name)
+        with open(target, encoding="utf-8", errors="replace") as fp:
+            buffer = (
+                ""
+                if from_start
+                else catch_up(fp, lambda line: watcher.feed(line, show=False))
+            )
+            renderer.announce(watcher.session)
+            renderer.warn_no_reporter(watcher.session)
+            while path_of() == target:
+                buffer = drain(
+                    fp, buffer, lambda line: watcher.feed(line, renderer=renderer)
+                )
+                renderer.status_tick(watcher.session)
+                renderer.pinned.tick()
+                time.sleep(POLL_SECONDS)

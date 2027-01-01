@@ -101,9 +101,9 @@ def summarize(
     session may never claim, tag or review, and run.sh knows which bead the
     agent held when the session started.
 
-    `session` is the object the log folds into, watch.py's own Session for its
-    wrapper. A line that cannot be read, or that a reporter chokes on, is
-    skipped, as the watcher skips it.
+    `session` is the object the log folds into, for a caller that compares
+    the fold with a replay's (a watcher.core Session). A line that cannot be
+    read, or that a reporter chokes on, is skipped, as the watcher skips it.
     """
     path = Path(path)
     if estimate is None:

@@ -7,8 +7,8 @@ further by hand:
     uv run pytest --hypothesis-profile=explore loop/tests/test_properties.py
 
 Hypothesis fails a @given test that uses a function-scoped fixture, so these
-tests use tempfile, unittest.mock.patch and redirect_stdout instead of
-tmp_path, monkeypatch and capsys.
+tests use tempfile and redirect_stdout instead of tmp_path, monkeypatch and
+capsys.
 """
 
 import io
@@ -21,14 +21,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from itertools import pairwise
 from pathlib import Path
-from unittest.mock import patch
 
 import config
 import run
-import watch
 from _loop_toml import write_loop_toml
 from hypothesis import given
 from hypothesis import strategies as st
+from watcher import core
 
 # --- loop.toml -------------------------------------------------------------
 
@@ -192,7 +191,7 @@ def test_any_ship_mode_is_an_unknown_key(values, mode):
     assert "loop.toml: ship.mode: unknown key" in config_errors(values)
 
 
-# --- watch.drain -----------------------------------------------------------
+# --- watcher.core.drain ----------------------------------------------------
 
 JSON_LINE = st.dictionaries(st.text(), st.one_of(st.text(), st.integers())).map(
     lambda d: json.dumps(d, ensure_ascii=False)
@@ -209,13 +208,12 @@ SESSION_TEXT = st.lists(LINE).map("\n".join)
 
 
 def drained(chunks: list[str]) -> tuple[list[str], str]:
-    """The lines that drain gives feed, and the tail it returns, when the
+    """The lines that drain hands on, and the tail it returns, when the
     text arrives in CHUNKS."""
     fed: list[str] = []
     buffer = ""
-    with patch.object(watch, "feed", fed.append):
-        for chunk in chunks:
-            buffer = watch.drain(io.StringIO(chunk), buffer)
+    for chunk in chunks:
+        buffer = core.drain(io.StringIO(chunk), buffer, fed.append)
     return fed, buffer
 
 

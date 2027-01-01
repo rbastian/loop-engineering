@@ -2,27 +2,49 @@
 (lpe-4fx.4).
 
 These tests feed the reporter raw events directly and check the shared events
-it returns, then feed the golden codex log through watch.py to check that the
+it returns, then feed the golden codex log through a Watcher to check that the
 printing path and the summary path fold it the same way.
 """
 
 import ast
-import importlib.util
 import json
 import random
+import re
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from _watch_helpers import (
+    CODEX_MODEL,
+    CODEX_SAYS,
+    CODEX_STARTED,
+    Stop,
+    codex_command,
+    codex_log,
+    codex_usage,
+    feed_log,
+    local,
+    paths,
+    replay_codex,
+    replayed,
+    result_line,
+    session_log,
+    summarized,
+    summary_of,
+)
+from watch import main
+from watcher import core
 from watcher.classify import SKILL_STYLE, classify_command
-from watcher.core import fold
+from watcher.core import Session, fold
 from watcher.events import Closed, Event, Marker, Notice, Text, ToolCall, Usage
+from watcher.render import phase_line
 from watcher.reporters import REPORTERS, Reporter, reporter_for
 from watcher.reporters.codex import CodexReporter
 
 LOOP = Path(__file__).resolve().parents[1]
 FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+
+pytestmark = pytest.mark.usefixtures("watch_env")
 EVENT_TYPES = Event.__args__
 STARTED = "2026-12-03T09:00:00Z"
 
@@ -353,11 +375,7 @@ def test_the_harness_files_list_the_codex_reporter():
     assert "watcher/reporters/codex.py" in files
 
 
-# --- the fold, and watch.py on top of it ---------------------------------------
-
-_spec = importlib.util.spec_from_file_location("codex_watch", LOOP / "watch.py")
-watch = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(watch)
+# --- the fold, and the Watcher on top of it -------------------------------------
 
 FIELDS = (
     "bead",
@@ -380,54 +398,232 @@ FIELDS = (
 )
 
 
-@pytest.fixture
-def isolated(monkeypatch):
-    monkeypatch.setattr(watch, "SESSION", watch.Session())
-    monkeypatch.setattr(watch, "AGENT", "Ralph")
-    monkeypatch.setattr(watch, "_last", [None, 0, ""])
-    monkeypatch.setattr(watch, "COSTS", {})
-    monkeypatch.setattr(watch, "UNPRICED_SESSIONS", {})
-    monkeypatch.setattr(watch, "REPLAYING", False)
-    monkeypatch.setattr(
-        watch.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="")
-    )
-    yield
-    watch.use_prefix(None)
-
-
-def values() -> dict:
-    return {field: getattr(watch.SESSION, field) for field in FIELDS}
+def values(session: Session) -> dict:
+    return {field: getattr(session, field) for field in FIELDS}
 
 
 def test_a_marker_with_a_stamp_does_not_move_last():
-    folded = watch.Session("fold.jsonl")
+    folded = Session("fold.jsonl")
     fold(folded, Marker(STARTED))
     assert folded.last is None
 
 
-def test_the_summary_and_the_replay_fold_the_same_codex_values(isolated, capsys):
+def test_the_summary_and_the_replay_fold_the_same_codex_values(capsys):
     log = FIXTURES / "codex.jsonl"
-    watch.use_prefix("lpe")
 
-    watch.COSTS.clear()
-    watch.summarize(log)
-    summarized = values()
+    from_summary = values(summarized(log))
 
-    watch.COSTS.clear()
-    watch.replay(log)
+    from_replay = values(replayed(log))
     capsys.readouterr()
-    replayed = values()
 
-    assert replayed == summarized
-    assert summarized["closed"] is True
-    assert summarized["last"] is None
-    assert summarized["result_at"] is None
-    assert summarized["first"] == datetime.fromisoformat(STARTED)
+    assert from_replay == from_summary
+    assert from_summary["closed"] is True
+    assert from_summary["last"] is None
+    assert from_summary["result_at"] is None
+    assert from_summary["first"] == datetime.fromisoformat(STARTED)
 
 
-def test_a_live_codex_session_moves_last_on_the_clock(isolated):
+def test_a_live_codex_session_moves_last_on_the_clock(w):
     for event in golden_events():
-        watch.feed(json.dumps(event))
-    assert watch.SESSION.last is not None
-    assert watch.SESSION.finished == watch.SESSION.last
-    assert watch.SESSION.elapsed() != "?"
+        w.feed(json.dumps(event))
+    assert w.session.last is not None
+    assert w.session.finished == w.session.last
+    assert w.session.elapsed() != "?"
+
+
+# --- Codex logs through the Watcher and watch.main (agents-b86) ---------------
+# Alice can review on Codex instead of Claude, so one watcher reads two event
+# vocabularies. Codex's JSON names no model and carries no timestamps at all,
+# so run.sh writes both into a `loop.session` line at the top of every log.
+
+
+def test_the_session_line_gives_the_header_its_model_and_start(
+    w, renderer, tmp_path, capsys
+):
+    """The two values a Codex stream never reports, read back off the header —
+    including for a watcher that attached after the line scrolled past."""
+    feed_log(w, codex_log(tmp_path / "20261005-143012.jsonl", model=CODEX_MODEL))
+
+    renderer.header(w.session)
+
+    out = capsys.readouterr().out
+    assert " Ralph · agents-ype" in out
+    assert f"started {local(CODEX_STARTED)}" in out
+    assert f" · codex/{CODEX_MODEL}" in out
+
+
+def test_a_codex_session_with_no_model_says_so(w, renderer, tmp_path, capsys):
+    """run.sh passes no -m unless LOOP_MODEL is set, so the model really is
+    unknown here — and `model ?` would read as a watcher that lost it."""
+    feed_log(w, codex_log(tmp_path / "20261005-143012.jsonl"))
+
+    renderer.header(w.session)
+
+    assert " · codex/codex default" in capsys.readouterr().out
+
+
+def test_a_codex_log_renders_its_bead_commands_and_messages(
+    w, renderer, tmp_path, capsys
+):
+    """The header's bead comes from the same `Review round <n> started` note on
+    either engine: Codex reports it as a command, so it goes through bead_in."""
+    replay_codex(w, renderer, tmp_path)
+
+    out = capsys.readouterr().out
+    assert " Ralph · agents-ype" in out
+    assert "Review round 1 started" in out, "the command line never printed"
+    assert CODEX_SAYS in out, "Alice's own narration never printed"
+
+
+def test_the_codex_footer_shows_tokens_and_no_cost(w, tmp_path):
+    """A ChatGPT plan bills no per-session figure, so the footer says so rather
+    than promising one that never arrives."""
+    feed_log(
+        w,
+        codex_log(
+            tmp_path / "20261005-143012.jsonl",
+            codex_usage(output=58914, reasoning=4096),
+        ),
+    )
+
+    totals = w.session.totals()
+    assert "58.9k out" in totals
+    assert "4.1k think" in totals
+    assert "33k ctx (25k cached)" in totals
+    assert "no cost (ChatGPT plan)" in totals
+    assert "session $" not in totals, "a Codex session was given a dollar figure"
+
+
+def test_turn_completed_marks_a_codex_session_finished(w, tmp_path):
+    feed_log(w, codex_log(tmp_path / "20261005-143012.jsonl", codex_usage()))
+
+    line = phase_line(w.session)
+    assert line.startswith("finished ")
+    assert line.endswith("ago · waiting for the next session")
+
+
+def test_a_codex_session_that_works_on_past_a_turn_is_finished(w, tmp_path):
+    """The same rule the Claude result event follows: any closing event closes
+    the log, whatever follows it."""
+    feed_log(
+        w,
+        codex_log(
+            tmp_path / "20261005-143012.jsonl",
+            codex_usage(),
+            codex_command("uv run pytest -q"),
+        ),
+    )
+
+    assert phase_line(w.session).startswith("finished ")
+
+
+def test_the_totals_count_codex_sessions_apart_from_the_dollar_total(
+    w, renderer, tmp_path
+):
+    """COSTS holds dollar figures only: a 0 for a Codex session would dilute
+    `over N sessions`, which is what the dollar total is averaged over."""
+    claude = session_log(tmp_path / "20261002-114315.jsonl", result_line(cost=1.20))
+    codex = codex_log(tmp_path / "20261005-143012.jsonl", codex_usage())
+
+    with pytest.raises(Stop):
+        core.follow(paths(claude, codex), w, renderer)
+
+    totals = w.session.totals()
+    assert "watcher $1.20 est. over 1 sessions" in totals
+    assert "1 Codex sessions (no cost)" in totals
+
+
+def test_a_failing_codex_command_is_called_out(tmp_path, capsys):
+    """`item.started` prints every command; only a non-zero exit prints twice."""
+    log = codex_log(
+        tmp_path / "20261005-143012.jsonl",
+        codex_command("uv run pytest -q", kind="item.completed", exit_code=1),
+        codex_usage(),
+    )
+
+    assert main(["--file", str(log), "--replay"]) == 0
+
+    out = capsys.readouterr().out
+    assert "FAILED" in out
+    assert "exit 1" in out
+
+
+def test_an_unrecorded_codex_event_is_ignored(w, tmp_path):
+    """The design lists the event shapes it recorded; anything else is a guess,
+    and a later codex-cli will add shapes this watcher has never seen."""
+    feed_log(
+        w,
+        codex_log(
+            tmp_path / "20261005-143012.jsonl",
+            json.dumps(
+                {"type": "item.completed", "item": {"type": "reasoning", "text": "x"}}
+            ),
+            json.dumps({"type": "nonsense.event"}),
+            codex_usage(),
+        ),
+    )
+
+    assert w.session.bead == "agents-ype"
+    assert w.session.engine == "codex"
+
+
+def test_replaying_a_codex_log_invents_no_clock_times(w, renderer, tmp_path, capsys):
+    """Codex events carry no clock, so the live view stamps them as they
+    arrive. A replay's arrival time is the replay's, not the session's, and a
+    plausible wrong time is worse than none."""
+    replay_codex(w, renderer, tmp_path)
+
+    body = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if "note " in line or "says " in line
+    ]
+    assert body, "the replay printed no body lines at all"
+    for line in body:
+        assert not re.match(r"\s*\d\d:\d\d", line), f"invented a clock time: {line!r}"
+
+
+def test_a_live_codex_session_reports_how_long_it_has_been_running(w, tmp_path):
+    """No Codex event carries a clock, so nothing advances the session's last
+    seen moment and the footer's elapsed time would read `?` for the whole
+    run. The live view already stamps Codex body lines as they arrive, and the
+    footer reads the same clock."""
+    feed_log(w, codex_log(tmp_path / "20261005-143012.jsonl"))
+
+    assert w.session.last is not None
+    assert not w.session.totals().startswith("?")
+
+
+def test_replaying_a_codex_log_claims_no_elapsed_time(w, renderer, tmp_path):
+    """The other half of the same rule: a replay's clock is its own, not the
+    session's, so it reports the duration it does not know as `?`."""
+    replay_codex(w, renderer, tmp_path)
+
+    assert w.session.totals().startswith("? · ")
+
+
+def test_replaying_a_codex_log_prints_no_finish_time(w, renderer, tmp_path, capsys):
+    """The same rule again, in the footer. `turn.completed` carries no clock,
+    so a replay that fell back to its own printed a finish an hour before the
+    start the session line gave, next to an elapsed time of `?`."""
+    replay_codex(w, renderer, tmp_path)
+
+    assert w.session.finished is None
+    assert "finished " not in capsys.readouterr().out
+
+
+def test_a_codex_session_reports_tokens_and_no_cost(tmp_path, capsys):
+    log = codex_log(
+        tmp_path / "20261005-143012.jsonl",
+        codex_usage(output=4200, reasoning=1300),
+        model=CODEX_MODEL,
+    )
+
+    summary = summary_of(log, agent="Alice", capsys=capsys)
+
+    assert summary["bead"] == "agents-ype"
+    assert summary["cost"] is None
+    assert summary["note"] == (
+        f"Session cost: Alice, codex/{CODEX_MODEL}, no cost reported (ChatGPT plan),"
+        " 1 turns, 4.2k out, 1.3k think, 33k ctx (25k cached)"
+    )
