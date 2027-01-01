@@ -81,6 +81,7 @@ import sys
 import tempfile
 import threading
 import traceback
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
@@ -1077,8 +1078,11 @@ class Loop:
                         watchdog.fired_fd if watchdog else None,
                     )
                 finally:
+                    # On a full disk the close fails again, because the
+                    # buffer still holds the bytes of a failed flush.
                     if log is not None:
-                        close_log(log, session_log)
+                        with logged(session_log):
+                            log.close()
                 proc.stdout.close()
             code = exit_status(proc.wait())
             fired = watchdog.stop() if watchdog else False
@@ -1184,15 +1188,11 @@ class Loop:
                 # A problem with the log never stops the loop: each step
                 # prints its error, and the session still runs.
                 log_dir = self.log_dir
-                try:
+                with logged(log_dir):
                     os.makedirs(log_dir, exist_ok=True)
-                except OSError as error:
-                    log_error(log_dir, error)
                 session_log = f"{log_dir}/{datetime.now():%Y%m%d-%H%M%S}.jsonl"
-                try:
+                with logged(f"{log_dir}/current.jsonl"):
                     point_link(session_log, f"{log_dir}/current.jsonl")
-                except OSError as error:
-                    log_error(f"{log_dir}/current.jsonl", error)
                 say(f"Stream log: {session_log} (tail -f {log_dir}/current.jsonl)")
                 # watch.py reads this first line for the engine, the model and
                 # the start time: codex exec names no model in its own JSON
@@ -1200,12 +1200,10 @@ class Loop:
                 # at all. json.dumps keeps the JSON valid whatever the values
                 # hold, and the session is APPENDED below, after this line.
                 started = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
-                try:
+                with logged(session_log):
                     Path(session_log).write_bytes(
                         session_line(self.engine, self.model, started)
                     )
-                except OSError as error:
-                    log_error(session_log, error)
             session_exit = self.run_session(cmd, session_log)
 
             if session_exit == 124:
@@ -1291,17 +1289,17 @@ def open_log(path: str):
         return None
 
 
-def close_log(log, path: str) -> None:
-    """Close the session log. On a full disk the close fails again, because
-    the buffer still holds the bytes of a failed flush: print the error."""
-    try:
-        log.close()
-    except OSError as error:
-        log_error(path, error)
-
-
 def log_error(path: str, error: OSError) -> None:
     print(f"{path}: {error.strerror or error}", file=sys.stderr, flush=True)
+
+
+@contextmanager
+def logged(path: str):
+    """Print an OSError of the block, with PATH, and go on."""
+    try:
+        yield
+    except OSError as error:
+        log_error(path, error)
 
 
 def clean_environment() -> None:
