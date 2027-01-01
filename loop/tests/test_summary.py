@@ -164,14 +164,19 @@ def test_an_unknown_engine_is_not_closed(tmp_path, capsys):
     assert capsys.readouterr() == ("", "")
 
 
-def test_a_session_line_with_a_list_for_its_engine_reads_as_claude(tmp_path):
+def claude_log(tmp_path: Path, **session_fields) -> Path:
+    """The golden Claude log with its session line's fields set."""
     lines = (FIXTURES / "claude.jsonl").read_text(encoding="utf-8").splitlines()
-    session = json.loads(lines[0])
-    session.update(engine=["x"], model={"m": 1}, started=7)
+    session = json.loads(lines[0]) | session_fields
     log = tmp_path / "log.jsonl"
     log.write_text(
         "\n".join([json.dumps(session), *lines[1:]]) + "\n", encoding="utf-8"
     )
+    return log
+
+
+def test_session_line_fields_that_are_not_strings_read_as_missing(tmp_path):
+    log = claude_log(tmp_path, engine=["x"], model={"m": 1}, started=7)
 
     result = summary.summarize(log, "Ralph")
 
@@ -181,13 +186,7 @@ def test_a_session_line_with_a_list_for_its_engine_reads_as_claude(tmp_path):
 
 
 def test_a_naive_start_beside_aware_events_has_no_elapsed_time(tmp_path):
-    lines = (FIXTURES / "claude.jsonl").read_text(encoding="utf-8").splitlines()
-    session = json.loads(lines[0])
-    session["started"] = "2026-12-01T10:00:00"
-    log = tmp_path / "log.jsonl"
-    log.write_text(
-        "\n".join([json.dumps(session), *lines[1:]]) + "\n", encoding="utf-8"
-    )
+    log = claude_log(tmp_path, started="2026-12-01T10:00:00")
 
     result = summary.summarize(log, "Ralph")
 

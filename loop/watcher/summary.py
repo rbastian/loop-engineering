@@ -16,6 +16,7 @@ from watcher import pricing
 from watcher.classify import bead_in, bead_patterns
 from watcher.core import (
     SESSION_KINDS,
+    _moment,
     cost_wording,
     ctx_parts,
     elapsed,
@@ -27,6 +28,10 @@ from watcher.events import Closed, CostKind, ToolCall
 from watcher.reporters import REPORTERS, reporter_for
 
 PRICES_PATH = Path(__file__).resolve().parents[1] / "prices.json"
+
+
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
 
 
 class _Totals:
@@ -127,18 +132,10 @@ def summarize(
             # run.sh's session line names the engine, the model and the start.
             # A log with no such line was written before run.sh had engines,
             # and reads as Claude. A field that is not a string is missing.
-            engine, model, raw = (
-                value if isinstance(value, str) else None
-                for value in map(event.get, ("engine", "model", "started"))
-            )
-            session.engine = engine or "claude"
-            session.model = model or ""
+            session.engine = _text(event.get("engine")) or "claude"
+            session.model = _text(event.get("model"))
             session.reporter = None
-            if raw:
-                try:
-                    session.first = session.first or datetime.fromisoformat(raw)
-                except ValueError:
-                    pass
+            session.first = session.first or _moment(event.get("started"))
             if session.engine in REPORTERS:
                 reporter = reporter_for(
                     session.engine, cwd=session.cwd, model=session.model
