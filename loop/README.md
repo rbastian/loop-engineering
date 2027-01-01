@@ -129,6 +129,8 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 | `project.template.md` | The template for `.loop/project.md`, the project overlay. It holds prose only. |
 | `interactive.template.md` | The template for the interactive section of `CLAUDE.md` and `AGENTS.md`. The section tells an interactive agent to orient a new person, to refine and assign beads, and not to implement them. |
 | `watch.py` | The watcher. It shows a live session log as one line per tool call. |
+| `watcher/` | The watcher's package: one reporter per harness in `reporters/`, the shared events, the fold and the session in `core.py`, the screen in `render.py` and the cost note in `summary.py`. See [Adding a harness to the watcher](#adding-a-harness-to-the-watcher). |
+| `prices.json` | The per-million-token prices that the watcher uses to estimate the cost of an engine that reports no trusted figure, for example fw and agy. |
 | `config.py` | The one reader of `.loop/loop.toml`, the local configuration. It checks the file and prints its values. See [Configuration](#configuration). |
 | `harness-files` | The one list of the files that `bootstrap.sh` and `update.sh` copy into `.loop/`, one name per line. A new harness file needs one line in this list and no other change. |
 | `../skills/review-bead/` | The review-bead skill and its cold-reader agent. `bootstrap.sh` and `update.sh` install them into the project's `.claude/`. See [Review a bead before assignment](#review-a-bead-before-assignment). |
@@ -642,6 +644,26 @@ Then exclude `.loop` from ruff, as in step 3 of [Install in a project](#install-
 - Assign a bead to the coder only after the spec ritual: "Read bead `<id>`. Settle the routine questions about the spec yourself, and write each one into the design as "Decision by the agent: <choice> because <reason>". Ask me the material questions together, each with a recommendation. Then update the bead's design field with the final spec." The reviewer reviews against the same design field.
 - The loop runs headless with `--dangerously-skip-permissions`. Keep beads small.
 
+## Adding a harness to the watcher
+
+`watch.py` is only the command line. The watcher itself is the `watcher/` package, and it reads each harness's log through a reporter. A reporter turns the harness's raw JSON lines into shared events. Nothing outside the reporter knows the harness's log format. A new harness needs these parts:
+
+1. **A reporter** in `watcher/reporters/<harness>.py`. It implements the `Reporter` interface in `watcher/reporters/__init__.py`:
+   - `feed(event)` takes one raw log line, already parsed to a dict, and returns a list of shared events. It never raises.
+   - `flush()` returns the events for anything the reporter still holds at the end of a log, for example text that it joins across lines.
+   - `has_clock` says whether the harness's events carry a time of their own. When it is false, the live watcher stamps each line with its own clock, and a replay shows no time.
+
+   The constructor takes the keyword arguments `engine`, `estimate`, `cwd` and `model`. `estimate` prices token counts from `prices.json`, for a harness that reports no trusted cost. The reporter imports neither `watch` nor `rich`.
+2. **The shared events** in `watcher/events.py`: `SessionStarted`, `Marker`, `ToolCall`, `Text`, `Thinking`, `Notice`, `Usage`, `Tick` and `Closed`. Use these. Add an event only when no existing one fits, and then also teach `fold` in `watcher/core.py` and `Renderer.show_event` in `watcher/render.py` about it.
+3. **The registry entry**: add the engine name and the reporter class to `REPORTERS` in `watcher/reporters/__init__.py`. An engine with no entry prints `no reporter for engine <name>` once per log, and the watcher ignores the rest of the log.
+4. **The labels and the cost wording** in `watcher/core.py`:
+   - `HARNESS` gives the short harness name in the label `<harness>[@<provider>]/<model>`.
+   - `_NO_FIGURE` gives the wording for an engine with no dollar figure to trust, on the footer, in the cost note and in the watcher total.
+   - `_PRICED_AT` names the provider whose prices the watcher uses when it estimates the engine's cost from `prices.json`.
+5. **The harness file list**: add `watcher/reporters/<harness>.py` to `loop/harness-files`, so that `bootstrap.sh` and `update.sh` install it.
+6. **The golden tests**: write a full session log and a crashed one as `loop/tests/fixtures/watch/<harness>.jsonl` and `<harness>-crash.jsonl`. Add the engine to `ENGINES` in `test_watch_golden.py`, `test_summary.py` and `test_watcher_object.py`. Then run `loop/tests/fixtures/watch/regenerate.sh` to write the expected `.replay.txt` and `.summary.json` files, and review them before you commit them.
+7. **The reporter tests** in `loop/tests/test_reporter_<harness>.py`: raw events in, shared events out, as in the other reporter test files.
+
 ## Add an agent
 
 `run.sh` knows nothing about the roles. The agent name is the assignee filter, and `run.sh` exports it as `BEADS_ACTOR` so that `bd update --claim` works. A new agent needs these parts:
@@ -652,7 +674,7 @@ Then exclude `.loop` from ruff, as in step 3 of [Install in a project](#install-
 4. Its own worktree. An agent that reads or changes code needs one, and two agents must never share a worktree.
 5. Its own `LOOP_LOG_DIR`, and a watcher started with `--agent <Name>`.
 
-`watch.py` finds the current bead from a claim, a commit tag or the reviewer's `Review round <n> started`, `restarted` or `resumed` note. If the new agent does none of these, add its first status note to `watch.py`. The `dev-env-setup` scripts start only the coder and the reviewer. Add the new role to `bootstrap.sh` (the files it copies), `worktrees.sh` and `layout.sh`.
+The watcher finds the current bead from a claim, a commit tag or the reviewer's `Review round <n> started`, `restarted` or `resumed` note. The patterns are in `bead_patterns` in `watcher/classify.py`. If the new agent does none of these, add its first status note there. The `dev-env-setup` scripts start only the coder and the reviewer. Add the new role to `bootstrap.sh` (the files it copies), `worktrees.sh` and `layout.sh`.
 
 ## Tests
 

@@ -16,7 +16,7 @@ import run
 from _loop_toml import write_gh, write_loop_toml
 from test_run_fw import FW_MODEL, setup_fw
 from test_run_watchdog import run_loop, setup_loop
-from test_watch import watch
+from watcher.core import Session
 
 TOKEN = "gho_secrettoken987"
 API_KEY = "fw_secretkey654"
@@ -149,7 +149,7 @@ def harness_label(engine: str, model: str) -> str:
     ],
 )
 def test_run_sh_and_watch_py_give_the_same_label(engine, model, label):
-    session = watch.Session()
+    session = Session()
     session.engine = engine
     session.model = model
     assert session.label == label

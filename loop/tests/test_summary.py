@@ -7,12 +7,24 @@ watch.py nor any display code.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import pytest
+from _watch_helpers import (
+    COMMAND_LIFECYCLE,
+    LABELLED_LOGS,
+    MODEL,
+    RESUMED,
+    REVIEW,
+    TWO_RESULTS,
+    result_line,
+    session_log,
+    summary_of,
+)
 from hypothesis import given
 from hypothesis import strategies as st
 from watcher import summary
@@ -261,3 +273,134 @@ def test_any_log_gives_the_seventeen_keys_and_a_note_only_when_closed(
     else:
         assert result["closed"] is False
         assert result["note"] is None
+
+
+# --- the cost note run.sh writes ----------------------------------------------
+# An agent cannot record its own cost: the figure arrives in the closing event,
+# after the agent has exited. run.sh reads it back with --summary once the
+# session is over and appends the note to the bead (lpe-q5k). These go through
+# watch.main, the way run.sh calls it.
+
+
+def test_a_finished_claude_session_gets_a_cost_note(tmp_path, capsys):
+    summary = summary_of(
+        session_log(tmp_path / "20261002-114315.jsonl", result_line()), capsys=capsys
+    )
+
+    assert summary["bead"] == "agents-ype"
+    assert summary["cost"] == 5.38
+    assert summary["closed"] is True
+    assert summary["note"] == (
+        f"Session cost: Ralph, cc/{MODEL}, $5.38 est., 7m00s wall, 3 turns,"
+        " 58.9k out, 0.0k think, 0k ctx"
+    )
+
+
+def test_a_reviewer_session_names_its_bead_from_the_review_note(tmp_path, capsys):
+    log = session_log(
+        tmp_path / "20261002-114315.jsonl", result_line(), bead_command=REVIEW
+    )
+
+    summary = summary_of(log, agent="Alice", capsys=capsys)
+
+    assert summary["bead"] == "agents-ype"
+    assert summary["note"].startswith("Session cost: Alice, ")
+
+
+def test_a_session_that_never_closed_gets_no_note(tmp_path, capsys):
+    """A crash or a timeout leaves no closing event, and a partial figure on
+    the bead would read as the whole session's."""
+    summary = summary_of(session_log(tmp_path / "20261002-114315.jsonl"), capsys=capsys)
+
+    assert summary["closed"] is False
+    assert summary["note"] is None
+
+
+def test_a_result_followed_by_a_command_lifecycle_event_gets_a_note(tmp_path, capsys):
+    """Claude Code 2.1.322 writes a command_lifecycle event after the final
+    result, and the coder's cost note went missing (lpe-cpr)."""
+    log = session_log(
+        tmp_path / "20261002-114315.jsonl", result_line(), COMMAND_LIFECYCLE
+    )
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["closed"] is True
+    assert (
+        summary["note"]
+        == summary_of(
+            session_log(tmp_path / "20261002-120000.jsonl", result_line()),
+            capsys=capsys,
+        )["note"]
+    ), "the trailing event changed the note"
+
+
+def test_bookkeeping_without_a_result_gets_no_note(tmp_path, capsys):
+    log = session_log(tmp_path / "20261002-114315.jsonl", COMMAND_LIFECYCLE)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["closed"] is False
+    assert summary["note"] is None
+
+
+def test_two_results_give_the_last_cost_the_summed_turns_and_the_last_time(
+    tmp_path, capsys
+):
+    log = session_log(tmp_path / "20261002-114315.jsonl", *TWO_RESULTS)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["closed"] is True
+    assert summary["cost"] == 2.75
+    assert summary["turns"] == 48
+    assert summary["elapsed"] == "12m00s"
+    assert "$2.75 est., 12m00s wall, 48 turns" in summary["note"]
+
+
+def test_the_last_result_sets_the_cost(tmp_path, capsys):
+    log = session_log(
+        tmp_path / "20261002-114315.jsonl", *RESUMED, result_line(cost=7.10)
+    )
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] == 7.10
+    assert "$7.10 est." in summary["note"]
+
+
+def test_a_session_without_a_bead_still_gets_its_note(tmp_path, capsys):
+    """A resumed session can finish without claiming, tagging or reviewing.
+    The note is still written; run.sh supplies the bead it knows the agent held."""
+    log = session_log(
+        tmp_path / "20261002-114315.jsonl", result_line(), bead_command="git status"
+    )
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["bead"] is None
+    assert summary["note"].startswith("Session cost: Ralph, ")
+
+
+def test_the_cost_note_is_not_a_status_marker():
+    """CODER.md and REVIEWER.md route on the last status marker in a bead's
+    notes, and the cost note always lands after the agent's own. None of the
+    markers the prompts route on may start the way the note does."""
+    loop = ROOT / "loop"
+    prompts = (loop / "CODER.md").read_text() + (loop / "REVIEWER.md").read_text()
+    markers = set(re.findall(r'bd note <id> "([A-Z][a-z]+(?: [a-z]+)?)', prompts))
+
+    assert markers, "found no markers to compare against"
+    assert not any("Session cost:".startswith(marker) for marker in markers)
+    assert "Session cost" not in markers
+
+
+@pytest.mark.parametrize("engine", LABELLED_LOGS)
+def test_the_cost_note_shows_the_harness_label(tmp_path, capsys, engine):
+    make, label = LABELLED_LOGS[engine]
+    log = make(tmp_path / "20261105-101500.jsonl")
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["label"] == label
+    assert summary["note"].startswith(f"Session cost: Ralph, {label}, ")

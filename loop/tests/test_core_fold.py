@@ -1,19 +1,45 @@
-"""The fold: shared events into a session, and watch.py on top of it (lpe-4fx.11).
+"""The fold, the Session, the Watcher, and reading a log a line at a time
+(lpe-4fx.11, lpe-4fx.9).
 
 `fold` lives in watcher/core.py and takes the session as a parameter, so the
-unit tests fold events into a watch.Session directly. The rest feed whole
-Claude and fw logs through watch.py and check that the printing path and the
-summary path read them the same way.
+unit tests fold events into a watcher.core Session directly. The rest feed
+whole logs through a Watcher and check that the printing path and the summary
+path read them the same way, and that catch_up, drain and follow hand the
+Watcher each line once.
 """
 
-import importlib.util
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from watcher.core import fold
+from _watch_helpers import (
+    BEGAN,
+    CLAIM,
+    CODEX_MODEL,
+    CODEX_STARTED,
+    COMMAND_LIFECYCLE,
+    EARLY,
+    MODEL,
+    NEXT_MODEL,
+    RESTARTED,
+    RESUMED,
+    STARTED,
+    Stop,
+    bash_line,
+    ended,
+    feed_log,
+    init_line,
+    local,
+    paths,
+    replayed,
+    result_line,
+    session_line,
+    session_log,
+    summarized,
+)
+from watcher import core
+from watcher.core import Session, Watcher, fold
 from watcher.events import (
     Closed,
     Marker,
@@ -25,36 +51,20 @@ from watcher.events import (
     ToolCall,
     Usage,
 )
+from watcher.render import Renderer, phase_line
 
 LOOP = Path(__file__).resolve().parents[1]
 FIXTURES = LOOP / "tests" / "fixtures" / "watch"
 
-_spec = importlib.util.spec_from_file_location("fold_watch", LOOP / "watch.py")
-watch = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(watch)
+pytestmark = pytest.mark.usefixtures("watch_env")
 
 STAMP = "2026-12-01T10:00:05Z"
 LATER = "2026-12-01T10:07:00Z"
 MOMENT = datetime.fromisoformat(STAMP)
 
 
-@pytest.fixture(autouse=True)
-def isolated(monkeypatch):
-    monkeypatch.setattr(watch, "SESSION", watch.Session())
-    monkeypatch.setattr(watch, "AGENT", "Ralph")
-    monkeypatch.setattr(watch, "_last", [None, 0, ""])
-    monkeypatch.setattr(watch, "COSTS", {})
-    monkeypatch.setattr(watch, "UNPRICED_SESSIONS", {})
-    monkeypatch.setattr(watch, "REPLAYING", False)
-    monkeypatch.setattr(
-        watch.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="")
-    )
-    yield
-    watch.use_prefix(None)
-
-
-def session() -> "watch.Session":
-    return watch.Session("fold.jsonl")
+def session() -> Session:
+    return Session("fold.jsonl")
 
 
 def tool(command: str | None = None, stamp: str | None = None) -> ToolCall:
@@ -209,7 +219,7 @@ def test_closed_with_prices_of_none_keeps_an_earlier_prices_of():
 def test_closed_does_not_touch_costs():
     folded = session()
     fold(folded, Closed(1.5, "reported", None))
-    assert watch.COSTS == {}
+    assert folded.costs == {}
 
 
 @pytest.mark.parametrize(
@@ -223,7 +233,7 @@ def test_the_display_events_change_nothing_without_a_stamp(event):
     assert vars(folded) == before
 
 
-# --- watch.py reads Claude and fw logs through the reporter --------------------
+# --- the Watcher reads Claude and fw logs through the reporter -----------------
 
 FIELDS = (
     "bead",
@@ -246,8 +256,8 @@ FIELDS = (
 )
 
 
-def values() -> dict:
-    return {field: getattr(watch.SESSION, field) for field in FIELDS}
+def values(session: Session) -> dict:
+    return {field: getattr(session, field) for field in FIELDS}
 
 
 def tool_uses(path: Path) -> int:
@@ -265,20 +275,15 @@ def tool_uses(path: Path) -> int:
 @pytest.mark.parametrize("name", ["claude", "fw"])
 def test_the_summary_and_the_replay_fold_the_same_values(name, capsys):
     log = FIXTURES / f"{name}.jsonl"
-    watch.use_prefix("lpe")
 
-    watch.COSTS.clear()
-    watch.summarize(log)
-    summarized = values()
+    from_summary = values(summarized(log))
 
-    watch.COSTS.clear()
-    watch.replay(log)
+    from_replay = values(replayed(log))
     capsys.readouterr()
-    replayed = values()
 
-    assert replayed == summarized
-    assert summarized["closed"] is True
-    assert summarized["cost"] is not None
+    assert from_replay == from_summary
+    assert from_summary["closed"] is True
+    assert from_summary["cost"] is not None
 
 
 @pytest.mark.parametrize("name", ["claude", "fw"])
@@ -287,23 +292,21 @@ def test_the_tool_count_is_the_number_of_tool_use_blocks(name, capsys):
     expected = tool_uses(log)
     assert expected > 0
 
-    watch.summarize(log)
-    assert watch.SESSION.tools == expected
+    assert summarized(log).tools == expected
 
-    watch.replay(log)
+    assert replayed(log).tools == expected
     capsys.readouterr()
-    assert watch.SESSION.tools == expected
 
 
 def test_a_new_log_starts_with_no_reporter():
-    assert watch.Session().reporter is None
+    assert Session().reporter is None
 
 
-def test_a_session_line_drops_the_reporter():
-    watch.feed(json.dumps({"type": "system", "subtype": "init", "model": "m"}))
-    assert watch.SESSION.reporter is not None
-    watch.feed(json.dumps({"type": "loop.session", "engine": "fw", "model": "glm"}))
-    assert watch.SESSION.reporter is None
+def test_a_session_line_drops_the_reporter(w):
+    w.feed(json.dumps({"type": "system", "subtype": "init", "model": "m"}))
+    assert w.session.reporter is not None
+    w.feed(json.dumps({"type": "loop.session", "engine": "fw", "model": "glm"}))
+    assert w.session.reporter is None
 
 
 def bash(command: str) -> dict:
@@ -319,7 +322,8 @@ def assistant(*blocks: dict, stamp: str = STAMP) -> str:
 def test_the_header_names_a_bead_from_a_later_block_of_the_same_line(capsys):
     """The sixth tool call prints the header. The bead is in the seventh,
     in the same message, and the whole message is read before anything prints."""
-    watch.use_prefix("lpe")
+    watcher = Watcher("Ralph", "lpe")
+    renderer = Renderer()
     lines = [
         json.dumps(
             {
@@ -333,9 +337,251 @@ def test_the_header_names_a_bead_from_a_later_block_of_the_same_line(capsys):
         assistant(bash("ls more"), bash("bd update lpe-abc --claim")),
     ]
     for line in lines:
-        watch.feed(line)
-    watch.flush_pending()
+        watcher.feed(line, renderer=renderer)
+    renderer.flush_pending()
 
     out = capsys.readouterr().out
     assert " Ralph · lpe-abc" in out
     assert "no bead yet" not in out
+
+
+# --- attaching partway through a session ------------------------------------
+
+
+def test_attaching_mid_session_catches_up_without_printing(w, tmp_path, capsys):
+    log = session_log(tmp_path / "20261002-114315.jsonl")
+
+    with open(log, encoding="utf-8") as fp:
+        assert core.catch_up(fp, lambda line: w.feed(line, show=False)) == ""
+
+    session = w.session
+    assert session.model == MODEL
+    assert session.bead == "agents-ype"
+    assert session.first == datetime.fromisoformat(STARTED)
+    assert (session.turns, session.tools) == (3, 3)
+    assert capsys.readouterr().out == ""
+
+
+def test_follow_catches_up_before_it_tails(w, renderer, tmp_path, capsys):
+    """The header is painted from the catch-up, not from the next tool call:
+    a quiet session would otherwise keep reporting the attach."""
+    log = session_log(tmp_path / "20261002-114315.jsonl")
+
+    with pytest.raises(Stop):
+        core.follow(paths(log), w, renderer)
+
+    out = capsys.readouterr().out
+    assert f"── watching {log.name} ──" in out
+    assert f"session {log.name} · started {BEGAN} · cc/{MODEL}" in out
+    assert "find work" not in out, "the catch-up printed the lines it only counted"
+
+
+def test_from_start_still_prints_the_whole_log(w, renderer, tmp_path, capsys):
+    """Catching up must not swallow the body for the reader who asked for it."""
+    log = session_log(tmp_path / "20261002-114315.jsonl")
+
+    with pytest.raises(Stop):
+        core.follow(paths(log), w, renderer, from_start=True)
+
+    assert "find work" in capsys.readouterr().out
+
+
+def test_a_new_log_replaces_the_header(w, renderer, tmp_path, capsys):
+    """run.sh repoints `current.jsonl` every iteration, and the watcher that
+    Robert leaves running must move with it. First-bead-wins is scoped to one
+    log; carrying it across the hand-over pinned the header to the first bead
+    the watcher ever saw, for every bead after it."""
+    first = session_log(tmp_path / "20261002-114315.jsonl")
+    second = tmp_path / "20261002-131500.jsonl"
+    second.write_text(
+        init_line(NEXT_MODEL)
+        + "\n"
+        + bash_line("bd update agents-zzz --claim", at=RESTARTED)
+        + "\n"
+    )
+
+    with pytest.raises(Stop):
+        core.follow(paths(first, second), w, renderer)
+
+    out = capsys.readouterr().out
+    assert " Ralph · agents-zzz" in out, "the header kept the first log's bead"
+    assert (
+        f"session {second.name} · started {local(RESTARTED)} · cc/{NEXT_MODEL}" in out
+    ), "the header still describes the session before this one"
+    # The one thing the header does not print, so it needs its own assertion.
+    session = w.session
+    assert (session.turns, session.tools) == (1, 1), "totals outlived their log"
+
+
+def test_catch_up_hands_back_an_unfinished_trailing_line(w, tmp_path):
+    """The file is appended to while this reads it, so the partial last line is
+    buffered for `drain`. Seeking to the end instead would skip whatever
+    arrived during the catch-up."""
+    log = tmp_path / "20261002-114315.jsonl"
+    log.write_text(init_line() + "\n" + '{"type":"assis')
+
+    with open(log, encoding="utf-8") as fp:
+        tail = core.catch_up(fp, lambda line: w.feed(line, show=False))
+
+    assert tail == '{"type":"assis'
+    assert w.session.model == MODEL
+
+
+def test_a_malformed_line_in_the_catch_up_does_not_raise(w, tmp_path):
+    """The catch-up needs feed's guard: the watcher runs as a pipeline stage in
+    run.sh, where an exception breaks the pipe and kills the session it is only
+    supposed to be watching. Not every bad line is a JSON error — a bare `[]`
+    parses and then has no `.get`."""
+    log = tmp_path / "20261002-114315.jsonl"
+    log.write_text(
+        "\n".join(["{not json at all}", "[]", "null", init_line(), bash_line(CLAIM)])
+        + "\n"
+    )
+
+    with open(log, encoding="utf-8") as fp:
+        core.catch_up(fp, lambda line: w.feed(line, show=False))
+
+    assert w.session.model == MODEL
+    assert w.session.bead == "agents-ype"
+
+
+def test_the_title_is_looked_up_once_per_bead():
+    """Once whether or not it worked. A failed lookup that retried would shell
+    out on every repaint, and the pinned header repaints on every line."""
+    calls = []
+
+    def empty_title(bead):
+        calls.append(bead)
+
+    session = Session(title_of=empty_title)
+    session.bead = "agents-ype"
+
+    session.lookup_title()
+    session.lookup_title()
+
+    assert len(calls) == 1
+
+
+def test_the_output_counter_comes_from_the_result_event(w, tmp_path):
+    """The assistant events report output tokens that are hundreds against the
+    result's tens of thousands, so the footer's `k out` was wrong all along.
+    Until the result arrives the assistant-event sum is all there is."""
+    log = session_log(tmp_path / "20261002-114315.jsonl", result_line(output=58914))
+
+    feed_log(w, session_log(tmp_path / "20261002-110000.jsonl"))
+    assert w.session.output == 30, "three assistant events at 10 output each"
+
+    w.session = w.new_session(log.name)
+    feed_log(w, log)
+    assert w.session.output == 58914
+
+
+def test_the_elapsed_time_stops_at_the_last_event(w, tmp_path):
+    """Elapsed means the session's own length. It must not keep growing into
+    the wait for the next session."""
+    feed_log(w, session_log(tmp_path / "20261002-114315.jsonl", result_line()))
+    assert w.session.elapsed() == "7m00s", "the log's own span"
+
+    w.read(json.loads(result_line()))
+
+    assert w.session.elapsed() == "7m00s"
+
+
+def test_a_session_is_finished_from_its_first_result_whatever_follows(w, tmp_path):
+    """Any result closes the session, at the time of the last one read. A rule
+    that needed the result to be the last event missed every session whose CLI
+    wrote bookkeeping after it (lpe-cpr), and the TUI and --summary must agree."""
+    feed_log(w, session_log(tmp_path / "20261002-113222.jsonl", *RESUMED))
+
+    assert phase_line(w.session).startswith(f"finished {ended()}")
+
+
+def test_a_command_lifecycle_event_after_the_result_keeps_it_finished(w, tmp_path):
+    feed_log(
+        w,
+        session_log(
+            tmp_path / "20261002-114315.jsonl", result_line(), COMMAND_LIFECYCLE
+        ),
+    )
+
+    assert phase_line(w.session).startswith(f"finished {ended()}")
+    assert w.session.elapsed() == "7m00s", "the time runs to the result"
+
+
+def test_the_finish_time_comes_from_the_last_event_not_the_first_result(w, tmp_path):
+    """The finish is the last result's, which reads the time off the work
+    that came before it, and the cost is still the last result's rather than
+    the sum."""
+    feed_log(
+        w, session_log(tmp_path / "20261002-113222.jsonl", *RESUMED, result_line())
+    )
+
+    assert phase_line(w.session).startswith(f"finished {ended(after=12)}")
+    assert "session $5.38 est." in w.session.totals()
+
+
+def test_several_result_events_use_the_last_ones_timestamp(w, tmp_path):
+    feed_log(
+        w,
+        session_log(
+            tmp_path / "20261002-114315.jsonl",
+            result_line(at=STARTED),
+            result_line(at=RESTARTED),
+        ),
+    )
+
+    assert phase_line(w.session).startswith(f"finished {local(RESTARTED, '%H:%M')}")
+
+
+@pytest.mark.parametrize("kind", ["loop.session", "ralph.session"])
+def test_both_session_line_types_are_read(w, tmp_path, kind):
+    """run.sh writes `loop.session` (lpe-wh5). A log written before the rename
+    starts with `ralph.session`, and still shows its engine, model and start."""
+    log = tmp_path / "20261005-143012.jsonl"
+    log.write_text(session_line(model=CODEX_MODEL, kind=kind) + "\n")
+
+    feed_log(w, log)
+
+    assert w.session.engine == "codex"
+    assert w.session.model == CODEX_MODEL
+    assert w.session.first == datetime.fromisoformat(CODEX_STARTED)
+
+
+def test_a_claude_log_takes_its_start_from_the_session_line_too(w, tmp_path):
+    """run.sh writes the line for both engines. The init event still names the
+    model on a Claude log, and the start now predates the first tool call."""
+    log = tmp_path / "20261005-143012.jsonl"
+    log.write_text(
+        "\n".join(
+            [session_line(engine="claude", model=MODEL, started=EARLY), init_line()]
+        )
+        + "\n"
+        + bash_line(CLAIM)
+        + "\n"
+    )
+
+    feed_log(w, log)
+
+    assert w.session.engine == "claude"
+    assert w.session.model == MODEL
+    assert w.session.first == datetime.fromisoformat(EARLY)
+
+
+def test_a_log_without_a_session_line_is_read_as_claude(w, tmp_path):
+    """Every log written before this change, and any log from an older run.sh."""
+    feed_log(w, session_log(tmp_path / "20261002-114315.jsonl", result_line()))
+
+    assert w.session.engine == "claude"
+    assert "session $5.38 est." in w.session.totals()
+
+
+def test_a_claude_session_with_no_model_yet_is_labelled_with_a_question_mark():
+    assert Session().label == "cc/?"
+
+
+def test_an_engine_missing_from_the_map_is_labelled_by_its_own_name():
+    """A later engine still shows where it runs before it gets its entry."""
+    session = Session()
+    session.engine, session.model = "pi", "deepseek-v4"
+
+    assert session.label == "pi/deepseek-v4"

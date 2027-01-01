@@ -1,7 +1,8 @@
 """ClaudeReporter: raw Claude Code events in, shared watcher events out (lpe-4fx.3).
 
-The reporter serves claude and fw. watch.py does not call it yet, so these
-tests feed it raw events directly and check the shared events it returns.
+The reporter serves claude and fw. These tests feed it raw events directly
+and check the shared events it returns, then read fw logs through a Watcher
+and watch.main.
 """
 
 import ast
@@ -10,7 +11,19 @@ import random
 from pathlib import Path
 
 import pytest
-from watcher import pricing
+from _watch_helpers import (
+    FW_MODEL,
+    Stop,
+    feed_log,
+    fw_log,
+    fw_result,
+    paths,
+    result_line,
+    session_log,
+    summary_of,
+    usage,
+)
+from watcher import core, pricing
 from watcher.classify import SKILL_STYLE
 from watcher.events import (
     Closed,
@@ -29,6 +42,8 @@ from watcher.reporters.claude import ClaudeReporter
 
 LOOP = Path(__file__).resolve().parents[1]
 FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+
+pytestmark = pytest.mark.usefixtures("watch_env")
 STAMP = "2026-12-01T10:00:05Z"
 CWD = "/work/proj-ralph"
 EVENT_TYPES = Event.__args__
@@ -487,3 +502,134 @@ def test_the_claude_reporter_imports_neither_watch_nor_rich():
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert not imported & {"watch", "rich"}
+
+
+# --- the fw engine (lpe-6v6.1) -------------------------------------------------
+# fw runs Claude Code against a Fireworks model, so its log is a Claude log
+# after the session line. Claude Code has no price for a Fireworks model, so
+# its dollar figure is wrong, and the watcher must not report or total it. The
+# watcher prices it from prices.json instead (lpe-6v6.2).
+
+
+def test_an_fw_log_replays_as_a_claude_log(w, renderer, tmp_path, capsys):
+    log = fw_log(tmp_path / "20261105-101500.jsonl", result_line(cost=3.10))
+
+    core.replay(log, w, renderer)
+
+    out = capsys.readouterr().out
+    assert " Ralph · agents-ype" in out
+    assert f" · cc@fw/{FW_MODEL}" in out
+    assert "bd ready --assignee=Ralph" in out, "the Claude events never printed"
+    assert w.session.engine == "fw"
+    assert w.session.turns == 3
+
+
+def test_an_fw_session_note_says_cost_unknown_and_keeps_the_tokens(tmp_path, capsys):
+    log = fw_log(tmp_path / "20261105-101500.jsonl", result_line(cost=3.10))
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["bead"] == "agents-ype"
+    assert summary["cost"] is None
+    assert summary["note"] == (
+        f"Session cost: Ralph, cc@fw/{FW_MODEL}, cost unknown (fw),"
+        " model not in prices.json, 12m00s wall,"
+        " 3 turns, 58.9k out, 0.0k think, 0k ctx"
+    )
+
+
+def test_the_fw_footer_shows_no_dollar_figure(w, tmp_path):
+    feed_log(w, fw_log(tmp_path / "20261105-101500.jsonl", result_line(cost=3.10)))
+
+    totals = w.session.totals()
+    assert "cost unknown (fw)" in totals
+    assert "session $" not in totals, "an fw session was given a dollar figure"
+
+
+def test_the_totals_count_fw_sessions_apart_from_the_dollar_total(
+    w, renderer, tmp_path
+):
+    claude = session_log(tmp_path / "20261002-114315.jsonl", result_line(cost=1.20))
+    fw = fw_log(tmp_path / "20261105-101500.jsonl", result_line(cost=3.10))
+
+    with pytest.raises(Stop):
+        core.follow(paths(claude, fw), w, renderer)
+
+    totals = w.session.totals()
+    assert "watcher $1.20 est. over 1 sessions" in totals
+    assert "1 fw sessions (cost unknown)" in totals
+
+
+def test_an_fw_note_estimates_from_the_token_counts(tmp_path, capsys, fw_prices):
+    # 1M input at $1 + 4M cache reads at $0.10 + 0.5M output at $2 = $2.40.
+    # Counting the cache reads as input too would give $6.40.
+    result = fw_result(
+        **{FW_MODEL: usage(inputs=1_000_000, cached=4_000_000, output=500_000)}
+    )
+    log = fw_log(tmp_path / "20261105-101500.jsonl", result)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] == pytest.approx(2.40)
+    assert summary["note"] == (
+        f"Session cost: Ralph, cc@fw/{FW_MODEL}, $2.40 est."
+        " (Fireworks prices of 2026-11-05), 12m00s wall,"
+        " 3 turns, 500.0k out, 0.0k think, 0k ctx"
+    )
+
+
+def test_a_subagent_model_adds_to_the_session_estimate(w, tmp_path, fw_prices):
+    result = fw_result(
+        **{
+            FW_MODEL: usage(inputs=1_000_000),
+            "priced-with-writes": usage(output=1_000_000),
+        }
+    )
+    feed_log(w, fw_log(tmp_path / "20261105-101500.jsonl", result))
+
+    assert w.session.cost == pytest.approx(3.00)
+    # Two price dates: the note gives the older one.
+    assert w.session.prices_of == "2026-11-01"
+
+
+def test_a_model_missing_from_the_table_leaves_the_cost_unknown(
+    tmp_path, capsys, fw_prices
+):
+    result = fw_result(**{"kimi-fast-latest": usage(inputs=1_000_000)})
+    log = fw_log(tmp_path / "20261105-101500.jsonl", result)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] is None
+    assert summary["note"].startswith(
+        f"Session cost: Ralph, cc@fw/{FW_MODEL}, cost unknown (fw),"
+        " model not in prices.json, 12m00s wall,"
+    )
+
+
+def test_one_unpriced_model_leaves_the_whole_session_unknown(w, tmp_path, fw_prices):
+    result = fw_result(
+        **{FW_MODEL: usage(inputs=1_000_000), "kimi-fast-latest": usage(inputs=1)}
+    )
+    feed_log(w, fw_log(tmp_path / "20261105-101500.jsonl", result))
+
+    assert w.session.cost is None
+    assert "cost unknown (fw)" in w.session.totals()
+
+
+def test_the_watcher_total_includes_a_priced_fw_session(
+    w, renderer, tmp_path, fw_prices
+):
+    claude = session_log(tmp_path / "20261002-114315.jsonl", result_line(cost=1.20))
+    fw = fw_log(
+        tmp_path / "20261105-101500.jsonl",
+        fw_result(**{FW_MODEL: usage(output=1_000_000)}),
+    )
+
+    with pytest.raises(Stop):
+        core.follow(paths(claude, fw), w, renderer)
+
+    totals = w.session.totals()
+    assert "session $2.00 est." in totals
+    assert "watcher $3.20 est. over 2 sessions" in totals
+    assert "fw sessions" not in totals, "a priced fw session was counted apart"

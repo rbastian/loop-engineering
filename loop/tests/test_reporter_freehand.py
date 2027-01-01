@@ -2,22 +2,35 @@
 out (lpe-4fx.6).
 
 These tests feed the reporter raw events directly and check the shared events
-it returns, then feed the golden freehand log through watch.py to check that
+it returns, then feed the golden freehand log through a Watcher to check that
 the printing path and the summary path fold it the same way. The last tests
-check that the old dispatch and cost tables are gone from watch.py, and what
-the watcher does with an engine that has no reporter.
+check that the old dispatch and cost tables are gone from watch.py, what the
+watcher does with an engine that has no reporter, and how freehand logs read
+through the Watcher and watch.main.
 """
 
 import ast
-import importlib.util
 import json
 import random
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from _watch_helpers import (
+    FH_MODEL,
+    feed_log,
+    fh,
+    fh_log,
+    fh_result,
+    replayed,
+    session_line,
+    summarized,
+    summary_of,
+)
+from watch import main
+from watcher import core
 from watcher.classify import classify_command
+from watcher.core import Session
 from watcher.events import (
     Closed,
     Event,
@@ -36,6 +49,8 @@ from watcher.reporters.freehand import FreehandReporter
 
 LOOP = Path(__file__).resolve().parents[1]
 FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+
+pytestmark = pytest.mark.usefixtures("watch_env")
 EVENT_TYPES = Event.__args__
 MODEL = "claude-opus-5-5"
 
@@ -472,11 +487,7 @@ def test_the_harness_files_list_the_freehand_reporter():
     )
 
 
-# --- the fold, and watch.py on top of it ---------------------------------------
-
-_spec = importlib.util.spec_from_file_location("freehand_watch", LOOP / "watch.py")
-watch = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(watch)
+# --- the fold, and the Watcher on top of it -------------------------------------
 
 FIELDS = (
     "bead",
@@ -501,46 +512,25 @@ FIELDS = (
 )
 
 
-@pytest.fixture
-def isolated(monkeypatch):
-    monkeypatch.setattr(watch, "SESSION", watch.Session())
-    monkeypatch.setattr(watch, "AGENT", "Ralph")
-    monkeypatch.setattr(watch, "_last", [None, 0, ""])
-    monkeypatch.setattr(watch, "COSTS", {})
-    monkeypatch.setattr(watch, "UNPRICED_SESSIONS", {})
-    monkeypatch.setattr(watch, "REPLAYING", False)
-    monkeypatch.setattr(watch, "POLL_SECONDS", 0)
-    monkeypatch.setattr(
-        watch.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="")
-    )
-    yield
-    watch.use_prefix(None)
+def values(session: Session) -> dict:
+    return {field: getattr(session, field) for field in FIELDS}
 
 
-def values() -> dict:
-    return {field: getattr(watch.SESSION, field) for field in FIELDS}
-
-
-def test_the_summary_and_the_replay_fold_the_same_freehand_values(isolated, capsys):
+def test_the_summary_and_the_replay_fold_the_same_freehand_values(capsys):
     log = FIXTURES / "freehand.jsonl"
-    watch.use_prefix("lpe")
 
-    watch.COSTS.clear()
-    watch.summarize(log)
-    summarized = values()
+    from_summary = values(summarized(log))
 
-    watch.COSTS.clear()
-    watch.replay(log)
+    from_replay = values(replayed(log))
     capsys.readouterr()
-    replayed = values()
 
-    assert replayed == summarized
-    assert summarized["closed"] is True
-    assert summarized["bead"] == "lpe-abc"
-    assert summarized["tools"] == 7
-    assert summarized["cost"] == pytest.approx(1.875)
-    assert summarized["cost_kind"] == "reported"
-    assert summarized["reports_tools"] is True
+    assert from_replay == from_summary
+    assert from_summary["closed"] is True
+    assert from_summary["bead"] == "lpe-abc"
+    assert from_summary["tools"] == 7
+    assert from_summary["cost"] == pytest.approx(1.875)
+    assert from_summary["cost_kind"] == "reported"
+    assert from_summary["reports_tools"] is True
 
 
 # --- an engine with no reporter -------------------------------------------------
@@ -559,15 +549,15 @@ def martian_log(path: Path) -> Path:
     return path
 
 
-def test_replay_says_once_that_an_engine_has_no_reporter(isolated, tmp_path, capsys):
+def test_replay_says_once_that_an_engine_has_no_reporter(w, renderer, tmp_path, capsys):
     log = martian_log(tmp_path / "20261226-100000.jsonl")
 
-    watch.replay(log)
+    core.replay(log, w, renderer)
 
     out = capsys.readouterr().out
     assert out.count(NO_REPORTER) == 1
-    assert watch.SESSION.closed is False
-    assert watch.SESSION.turns == 0
+    assert w.session.closed is False
+    assert w.session.turns == 0
 
 
 class Stop(Exception):
@@ -586,35 +576,207 @@ def paths(*targets: Path):
 
 
 def test_follow_says_once_per_log_that_an_engine_has_no_reporter(
-    isolated, tmp_path, capsys
+    w, renderer, tmp_path, capsys
 ):
     first = martian_log(tmp_path / "20261226-100000.jsonl")
     second = martian_log(tmp_path / "20261226-110000.jsonl")
 
     with pytest.raises(Stop):
-        watch.follow(paths(first, second))
+        core.follow(paths(first, second), w, renderer)
 
     assert capsys.readouterr().out.count(NO_REPORTER) == 2
 
 
-def test_follow_from_the_start_says_it_once_too(isolated, tmp_path, capsys):
+def test_follow_from_the_start_says_it_once_too(w, renderer, tmp_path, capsys):
     log = martian_log(tmp_path / "20261226-100000.jsonl")
 
     with pytest.raises(Stop):
-        watch.follow(paths(log), from_start=True)
+        core.follow(paths(log), w, renderer, from_start=True)
 
     assert capsys.readouterr().out.count(NO_REPORTER) == 1
 
 
-def test_summary_prints_nothing_for_an_engine_with_no_reporter(
-    isolated, tmp_path, capsys
-):
+def test_summary_prints_nothing_for_an_engine_with_no_reporter(tmp_path, capsys):
     log = martian_log(tmp_path / "20261226-100000.jsonl")
 
-    assert watch.main(["--summary", str(log), "--prefix", "lpe"]) == 0
+    assert main(["--summary", str(log), "--prefix", "lpe"]) == 0
 
     out = capsys.readouterr().out
     summary = json.loads(out)
     assert NO_REPORTER not in out
     assert summary["closed"] is False
     assert summary["note"] is None
+
+
+# --- freehand logs through the Watcher and watch.main (lpe-v10.2) ---------------
+# A freehand log is run.sh's session line, then the stdout of `freehand -p
+# --json`: one JSON object per line, each with a "type" and no clock. The
+# result event comes last, and its usage holds the session's totals and
+# Freehand's own cost_usd, which is 0 when Freehand does not know the price.
+
+
+def test_a_freehand_log_shows_its_tool_line_and_its_joined_text(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    assert main(["--file", str(log), "--replay"]) == 0
+    out = capsys.readouterr().out
+    assert "PHASE 1   claim + branch   bd update agents-ype --claim" in out
+    lines = out.splitlines()
+    says = [
+        i for i, line in enumerate(lines) if "The gate passes on the branch." in line
+    ]
+    assert len(says) == 1, "the text deltas were not joined into one line"
+    assert "says" in lines[says[0]]
+    assert f"fh/{FH_MODEL}" in out
+
+
+def test_freehand_text_is_printed_before_the_next_model_call(
+    w, renderer, tmp_path, capsys
+):
+    log = fh_log(tmp_path / "20261208-100000.jsonl")
+    w.session.name = log.name
+    events = log.read_text().splitlines()
+
+    for line in events[:-1]:
+        w.feed(line, renderer=renderer)
+    renderer.flush_pending()
+    assert "The gate passes" not in capsys.readouterr().out
+
+    w.feed(events[-1], renderer=renderer)
+    renderer.flush_pending()
+    assert "The gate passes on the branch." in capsys.readouterr().out
+
+
+def test_a_freehand_session_note_uses_its_cost_and_usage(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["bead"] == "agents-ype"
+    assert summary["engine"] == "freehand"
+    assert summary["cost"] == pytest.approx(1.234)
+    assert summary["turns"] == 7
+    assert summary["tools"] == 12
+    assert summary["output"] == 3_400
+    assert summary["cached"] == 80_000
+    assert summary["inputs"] == 120_000
+    assert summary["closed"] is True
+    assert summary["note"] == (
+        f"Session cost: Ralph, fh/{FH_MODEL}, $1.23 est., 7 turns, 12 tools,"
+        " 3.4k out, 0.0k think, 120k in (80k cached), ? ctx"
+    )
+
+
+@pytest.mark.parametrize("cost", [0, None, "1.5"])
+def test_a_freehand_session_without_a_known_price_says_cost_unknown(
+    tmp_path, capsys, cost
+):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result(cost=cost))
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] is None
+    assert "fh/claude-opus-5-5, cost unknown (freehand), 7 turns" in summary["note"]
+
+
+def test_a_freehand_session_with_no_output_and_no_cost_costs_nothing(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result(cost=0, output=0))
+
+    assert summary_of(log, capsys=capsys)["cost"] == 0
+
+
+def test_unknown_freehand_events_and_fields_are_ignored(tmp_path, capsys):
+    log = fh_log(
+        tmp_path / "20261208-100000.jsonl",
+        fh("telemetry", payload={"x": 1}),
+        fh("model_call", turn=3, extra_field=True),
+        fh_result(new_counter=9),
+    )
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] == pytest.approx(1.234)
+    assert summary["note"].startswith(f"Session cost: Ralph, fh/{FH_MODEL}, $1.23 est.")
+
+
+def test_the_footer_total_adds_only_a_known_freehand_cost(w, tmp_path):
+    feed_log(w, fh_log(tmp_path / "20261208-100000.jsonl", fh_result(cost=2.5)))
+    assert "session $2.50 est." in w.session.totals()
+
+    w.session = w.new_session()
+    feed_log(w, fh_log(tmp_path / "20261208-110000.jsonl", fh_result(cost=0)))
+
+    totals = w.session.totals()
+    assert "cost unknown (freehand)" in totals
+    assert "watcher $2.50 est. over 1 sessions" in totals
+    assert "1 freehand sessions (cost unknown)" in totals
+
+
+def test_a_running_freehand_session_promises_its_cost(w, tmp_path):
+    feed_log(w, fh_log(tmp_path / "20261208-100000.jsonl"))
+
+    assert "session cost at end" in w.session.totals()
+
+
+def test_a_failed_freehand_result_still_closes_and_records_its_cost(w, tmp_path):
+    feed_log(w, fh_log(tmp_path / "20261208-100000.jsonl", fh_result(status="error")))
+
+    assert w.session.closed is True
+    assert w.session.cost == pytest.approx(1.234)
+
+
+def test_a_freehand_result_reaches_neither_claude_nor_agy_closing(
+    tmp_path, capsys, monkeypatch
+):
+    def refuse(*args):
+        raise AssertionError("a freehand result reached another engine's close")
+
+    monkeypatch.setattr(ClaudeReporter, "feed", refuse)
+    monkeypatch.setattr(AgyReporter, "feed", refuse)
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    assert main(["--file", str(log), "--replay"]) == 0
+    capsys.readouterr()
+    assert summary_of(log, capsys=capsys)["cost"] == pytest.approx(1.234)
+
+
+def test_buffered_freehand_text_is_printed_when_the_log_ends(tmp_path, capsys):
+    log = tmp_path / "20261208-100000.jsonl"
+    log.write_text(
+        "\n".join(
+            [
+                session_line(engine="freehand", model=FH_MODEL),
+                fh("model_call", turn=1),
+                fh("text", delta="Stopped "),
+                fh("text", delta="mid-thought."),
+            ]
+        )
+        + "\n"
+    )
+
+    assert main(["--file", str(log), "--replay"]) == 0
+    assert "Stopped mid-thought." in capsys.readouterr().out
+
+
+def test_a_freehand_retry_and_a_commandless_tool_are_shown(tmp_path, capsys):
+    log = fh_log(
+        tmp_path / "20261208-100000.jsonl",
+        fh("retry", reason="rate limited", status=429, wait_s=4.6, attempt=2),
+        fh("tool_start", name="bash", args={}),
+        fh("reasoning", delta="secret thoughts"),
+    )
+
+    assert main(["--file", str(log), "--replay"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(r"retry\s+rate limited, waiting 5s \(attempt 2\)", out)
+    assert re.search(r"\bbash\s*$", out, re.MULTILINE)
+    assert "secret thoughts" not in out
+
+
+def test_a_replayed_freehand_log_invents_no_clock_times(tmp_path, capsys):
+    log = fh_log(tmp_path / "20261208-100000.jsonl", fh_result())
+
+    assert main(["--file", str(log), "--replay"]) == 0
+    out = capsys.readouterr().out
+    body = [line for line in out.splitlines() if "claim + branch" in line]
+    assert body and body[0].startswith(" " * 8)

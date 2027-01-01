@@ -2,21 +2,30 @@
 (lpe-4fx.5).
 
 These tests feed the reporter raw events directly and check the shared events
-it returns, then feed the golden agy log through watch.py to check that the
+it returns, then feed the golden agy log through a Watcher to check that the
 printing path and the summary path fold it the same way.
 """
 
 import ast
-import importlib.util
 import json
 import random
-import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from _watch_helpers import (
+    AGY_MODEL,
+    HYDROGEN,
+    HYDROGEN_TOKENS,
+    agy_log,
+    feed_log,
+    replayed,
+    summarized,
+    summary_of,
+)
+from watch import main
 from watcher.classify import classify_agy_tool
+from watcher.core import Session, Watcher
 from watcher.events import (
     Closed,
     Event,
@@ -32,6 +41,8 @@ from watcher.reporters.agy import AgyReporter
 
 LOOP = Path(__file__).resolve().parents[1]
 FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+
+pytestmark = pytest.mark.usefixtures("watch_env")
 EVENT_TYPES = Event.__args__
 STARTED = "2026-12-04T08:00:00Z"
 MODEL = "gemini-4-hydrogen"
@@ -75,7 +86,7 @@ UNKNOWN = Closed(None, "unknown", None, None)
 
 
 class Prices:
-    """A stand-in for watch.estimate that records its calls."""
+    """A stand-in for Watcher.estimate that records its calls."""
 
     def __init__(self, answer=(1.25, "2026-11-29")) -> None:
         self.answer = answer
@@ -395,7 +406,7 @@ def test_the_model_of_the_session_line_prices_the_result():
 
 def test_the_golden_log_is_priced_like_the_summary():
     summary = json.loads((FIXTURES / "agy.summary.json").read_text())
-    reporter = AgyReporter(estimate=watch.estimate, model=MODEL)
+    reporter = AgyReporter(estimate=Watcher().estimate, model=MODEL)
     *_, closed = fed(reporter, *golden_events())
     assert closed.cost == pytest.approx(summary["cost"])
     assert closed.prices_of == summary["prices_of"]
@@ -453,7 +464,7 @@ def test_an_estimate_that_overflows_is_unknown():
 
 
 def test_huge_token_counts_are_unknown_at_real_prices():
-    reporter = AgyReporter(estimate=watch.estimate, model=MODEL)
+    reporter = AgyReporter(estimate=Watcher().estimate, model=MODEL)
     event = result(output_tokens=10**400, input_tokens=10**400)
     assert reporter.feed(event)[-1] == UNKNOWN
 
@@ -613,7 +624,7 @@ def random_event(rng: random.Random, keys: list[str], depth: int = 0) -> dict:
 def test_random_events_never_raise_and_stay_sound():
     rng = random.Random(0)
     keys = golden_keys()
-    reporter = AgyReporter(estimate=watch.estimate, model=MODEL)
+    reporter = AgyReporter(estimate=Watcher().estimate, model=MODEL)
     for _ in range(500):
         assert_sound(reporter.feed(random_event(rng, keys)))
     assert_sound(reporter.flush())
@@ -635,7 +646,7 @@ def removals(event: dict):
 
 
 def test_golden_lines_with_one_key_removed_never_raise():
-    reporter = AgyReporter(estimate=watch.estimate, model=MODEL)
+    reporter = AgyReporter(estimate=Watcher().estimate, model=MODEL)
     count = 0
     for event in golden_events():
         for smaller in removals(event):
@@ -656,13 +667,10 @@ def test_the_agy_reporter_imports_neither_watch_nor_rich():
     assert not imported & {"watch", "rich"}
 
 
-def test_watch_py_holds_no_agy_event_names_outside_close_agy():
+def test_watch_py_holds_no_agy_event_names():
     source = (LOOP / "watch.py").read_text()
-    wrapper = re.search(r"\ndef close_agy\(.*?(?=\n\S)", source, re.DOTALL)
-    assert wrapper, "watch.close_agy is kept until lpe-4fx.9"
-    rest = source.replace(wrapper.group(0), "")
-    for name in ("step_update", "agy_step", "estimate_agy"):
-        assert name not in rest, name
+    for name in ("close_agy", "step_update", "agy_step", "estimate_agy"):
+        assert name not in source, name
 
 
 def test_the_harness_files_list_the_agy_reporter():
@@ -673,11 +681,7 @@ def test_the_harness_files_list_the_agy_reporter():
     )
 
 
-# --- the fold, and watch.py on top of it ---------------------------------------
-
-_spec = importlib.util.spec_from_file_location("agy_watch", LOOP / "watch.py")
-watch = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(watch)
+# --- the fold, and the Watcher on top of it -------------------------------------
 
 FIELDS = (
     "bead",
@@ -700,51 +704,174 @@ FIELDS = (
 )
 
 
-@pytest.fixture
-def isolated(monkeypatch):
-    monkeypatch.setattr(watch, "SESSION", watch.Session())
-    monkeypatch.setattr(watch, "AGENT", "Ralph")
-    monkeypatch.setattr(watch, "_last", [None, 0, ""])
-    monkeypatch.setattr(watch, "COSTS", {})
-    monkeypatch.setattr(watch, "UNPRICED_SESSIONS", {})
-    monkeypatch.setattr(watch, "REPLAYING", False)
-    monkeypatch.setattr(
-        watch.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="")
-    )
-    yield
-    watch.use_prefix(None)
+def values(session: Session) -> dict:
+    return {field: getattr(session, field) for field in FIELDS}
 
 
-def values() -> dict:
-    return {field: getattr(watch.SESSION, field) for field in FIELDS}
-
-
-def test_the_summary_and_the_replay_fold_the_same_agy_values(isolated, capsys):
+def test_the_summary_and_the_replay_fold_the_same_agy_values(capsys):
     log = FIXTURES / "agy.jsonl"
-    watch.use_prefix("lpe")
 
-    watch.COSTS.clear()
-    watch.summarize(log)
-    summarized = values()
+    from_summary = values(summarized(log))
 
-    watch.COSTS.clear()
-    watch.replay(log)
+    from_replay = values(replayed(log))
     capsys.readouterr()
-    replayed = values()
 
-    assert replayed == summarized
+    assert from_replay == from_summary
     first = datetime.fromisoformat(STARTED)
-    assert summarized["closed"] is True
-    assert summarized["first"] == first
-    assert summarized["last"] == first + timedelta(seconds=431.5)
-    assert summarized["result_at"] == summarized["last"]
-    assert summarized["bead"] == "lpe-abc"
-    assert summarized["cwd"] == "/work/proj-ralph"
+    assert from_summary["closed"] is True
+    assert from_summary["first"] == first
+    assert from_summary["last"] == first + timedelta(seconds=431.5)
+    assert from_summary["result_at"] == from_summary["last"]
+    assert from_summary["bead"] == "lpe-abc"
+    assert from_summary["cwd"] == "/work/proj-ralph"
 
 
-def test_a_live_agy_session_ends_at_its_duration(isolated):
+def test_a_live_agy_session_ends_at_its_duration(w):
     for event in golden_events():
-        watch.feed(json.dumps(event))
+        w.feed(json.dumps(event))
     first = datetime.fromisoformat(STARTED)
-    assert watch.SESSION.finished == first + timedelta(seconds=431.5)
-    assert watch.SESSION.elapsed() == "7m11s"
+    assert w.session.finished == first + timedelta(seconds=431.5)
+    assert w.session.elapsed() == "7m11s"
+
+
+# --- agy logs through the Watcher and watch.main -------------------------------
+# Antigravity reports tokens and no dollar figure, so the watcher prices an agy
+# session itself from the result event's usage and the google entries in
+# loop/prices.json (lpe-43r). agy reports uncached input in input_tokens and
+# the cache reads apart in cache_read_tokens, so the estimate bills
+# input_tokens at the input rate and the cache reads at cached_input. Thinking
+# tokens bill at the output rate.
+
+
+def test_agy_session_tracks_bead_tools_usage_and_cost_note(tmp_path, capsys):
+    log = agy_log(
+        tmp_path / "20261127-003000.jsonl",
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 3,
+                    "state": "ACTIVE",
+                    "step_type": "tool",
+                    "tool_name": "edit_file",
+                    "tool_info": {
+                        "name": "edit_file",
+                        "parameters": {"Path": "/work/proj-alice/src/app.py"},
+                    },
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {
+                    "step_index": 4,
+                    "state": "DONE",
+                    "step_type": "tool",
+                    "tool_name": "run_command",
+                    "tool_info": {
+                        "name": "run_command",
+                        "parameters": {"CommandLine": "uv run pytest -q"},
+                        "output": "Command exited with code 1.\n",
+                    },
+                },
+            }
+        ),
+        model=AGY_MODEL,
+        duration=125.0,
+    )
+
+    assert main(["--file", str(log), "--replay", "--agent", "Alice"]) == 0
+    out = capsys.readouterr().out
+    assert "PHASE 1   edit code        src/app.py" in out
+    assert "FAILED           exit 1  uv run pytest -q" in out
+
+    summary = summary_of(log, capsys=capsys)
+    assert summary["bead"] == "agents-ype"
+    assert summary["engine"] == "agy"
+    assert summary["turns"] == 1
+    assert summary["output"] == 500
+    assert summary["thinking"] == 200
+    assert summary["context"] == 14_000
+    assert summary["cached"] == 4_000
+    assert summary["elapsed"] == "2m05s"
+    assert summary["closed"] is True
+    assert summary["note"] == (
+        f"Session cost: Ralph, agy/{AGY_MODEL}, no cost reported (Antigravity),"
+        " model not in prices.json,"
+        " 2m05s wall, 1 turns, 0.5k out, 0.2k think, 14k ctx (4k cached)"
+    )
+
+
+def test_an_agy_session_is_estimated_at_google_prices(tmp_path, capsys):
+    log = agy_log(
+        tmp_path / "20261129-160000.jsonl",
+        model=HYDROGEN,
+        tokens=HYDROGEN_TOKENS,
+        duration=125.0,
+    )
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] == pytest.approx(2.43)
+    assert summary["note"] == (
+        f"Session cost: Ralph, agy/{HYDROGEN}, $2.43 est."
+        " (Google prices of 2026-11-29), 2m05s wall, 1 turns,"
+        " 100.0k out, 100.0k think, 1000k ctx (400k cached)"
+    )
+
+
+def test_the_agy_footer_and_watcher_total_show_the_estimate(w, tmp_path):
+    log = agy_log(
+        tmp_path / "20261129-160000.jsonl", model=HYDROGEN, tokens=HYDROGEN_TOKENS
+    )
+
+    feed_log(w, log)
+
+    totals = w.session.totals()
+    assert "session $2.43 est." in totals
+    assert "watcher $2.43 est. over 1 sessions" in totals
+    assert "Antigravity" not in totals, "a priced agy session was counted apart"
+
+
+@pytest.mark.parametrize("effort", ["", "-low", "-medium", "-high", "-xhigh"])
+def test_every_agy_effort_suffix_finds_the_gemini_4_hydrogen_entry(w, tmp_path, effort):
+    feed_log(
+        w,
+        agy_log(
+            tmp_path / "20261129-160000.jsonl",
+            model=f"gemini-4-hydrogen{effort}",
+            tokens=HYDROGEN_TOKENS,
+        ),
+    )
+
+    assert w.session.cost == pytest.approx(2.43)
+
+
+def test_an_agy_session_on_an_unpriced_model_keeps_the_antigravity_wording(
+    w, tmp_path, capsys
+):
+    log = agy_log(tmp_path / "20261129-160000.jsonl", model=AGY_MODEL)
+
+    summary = summary_of(log, capsys=capsys)
+
+    assert summary["cost"] is None
+    assert "no cost reported (Antigravity)" in summary["note"]
+    feed_log(w, log)
+    totals = w.session.totals()
+    assert "no cost (Antigravity)" in totals
+    assert "1 Antigravity sessions (no cost)" in totals
+
+
+def test_agy_bills_and_counts_cached_tokens_once(tmp_path, capsys):
+    """agy's input_tokens holds no cache reads: input_tokens bills at input,
+    cache_read_tokens at cached_input, and the context figure is their sum."""
+    tokens = {"input_tokens": 1_000_000, "cache_read_tokens": 1_000_000}
+    log = agy_log(tmp_path / "20261129-160000.jsonl", model=HYDROGEN, tokens=tokens)
+
+    summary = summary_of(log, capsys=capsys)
+
+    # 1M uncached x $1.50 + 1M cached x $0.075, each token billed once.
+    assert summary["cost"] == pytest.approx(1.575)
+    assert summary["context"] == 2_000_000
+    assert summary["cached"] == 1_000_000
