@@ -141,4 +141,4 @@ def test_no_script_reads_dot_loop_in_a_worktree():
             assert not re.search(r"WORKTREE\W*/\.loop", line, re.IGNORECASE), (
                 f"{script.name}:{n}: {line}"
             )
-    # test_layout_queue_panes.py checks that the loops run the primary's run.sh.
+    # test_layout_rex.py checks that the loops run the primary's run.sh.

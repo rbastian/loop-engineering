@@ -8,12 +8,12 @@ import re
 from pathlib import Path
 
 import pytest
-from _layout_helpers import operation_records, rex_records, run_layout
+from _layout_helpers import rex_records, run_layout
 
 SCRIPTS = Path(__file__).parents[2] / "skills/dev-env-setup/scripts"
 
 
-@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+@pytest.mark.parametrize("mode", ["rex", "none"])
 def test_a_running_loop_of_the_project_stops_layout(tmp_path, mode):
     project = tmp_path / "proj"
     ps = [
@@ -26,11 +26,10 @@ def test_a_running_loop_of_the_project_stops_layout(tmp_path, mode):
     assert "PID 101" not in result.stdout
     assert "==> " not in result.stdout
     assert commands == {}
-    assert operation_records(tmp_path) == []
     assert rex_records(tmp_path) == []
 
 
-@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+@pytest.mark.parametrize("mode", ["rex", "none"])
 def test_a_loop_of_another_project_does_not_stop_layout(tmp_path, mode):
     other = tmp_path / "other"
     ps = [f"777 /bin/bash {other}/.loop/run.sh Bob {other}/.loop/CODER.md"]

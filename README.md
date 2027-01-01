@@ -79,7 +79,7 @@ Additional tools depend on your setup:
 | [Codex](https://github.com/openai/codex), authenticated | A Codex reviewer. Before its first headless run, open Codex in the primary checkout, trust the project and approve its hooks. |
 | `fw` launcher on `PATH`, with Fireworks configured | Either role when using a Fireworks model. Set an explicit model for each role using `fw`. |
 | `freehand` on `PATH` (`uv tool install freehand-ai`), signed in to the model's provider | Either role when using Freehand. Set an explicit model for each role using `freehand`. |
-| [herdr](https://herdr.dev/) or Rex | The setup skill's automatic terminal layout. `layout.sh` opens it in the terminal manager that runs the setup. Without either, `layout.sh` prints the command for each terminal, to paste into a new terminal such as Terminal or Ghostty. See [Running](loop/README.md#running). |
+| Rex | The setup skill's automatic terminal layout. `layout.sh` opens it in Rex when the setup runs in Rex. Outside Rex, `layout.sh` prints the command for each terminal, to paste into a new terminal such as Terminal or Ghostty. See [Running](loop/README.md#running). |
 
 The watcher requires Python 3.13 or later and Rich. Running `uv run .loop/watch.py` supplies its script dependencies.
 
@@ -100,7 +100,7 @@ The skill finds `loop/` relative to its own directory. Keep the clone at that lo
 
 ### 2. Set up the target project
 
-In an interactive Claude Code session in your target project, inside Herdr or Rex, run:
+In an interactive Claude Code session in your target project, inside Rex, run:
 
 ```text
 /dev-env-setup

@@ -22,13 +22,13 @@ def watcher_commands(tmp_path, mode) -> list[list[str]]:
     return commands
 
 
-@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+@pytest.mark.parametrize("mode", ["rex", "none"])
 def test_both_watchers_run_watch_py_as_a_uv_script(tmp_path, mode):
     for words in watcher_commands(tmp_path, mode):
         assert words[1:4] == ["uv", "run", ".loop/watch.py"]
 
 
-@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+@pytest.mark.parametrize("mode", ["rex", "none"])
 def test_both_watchers_get_the_bead_prefix(tmp_path, mode):
     """watch.py matches bead IDs with the project's prefix only when it is
     given one, so layout.sh passes project.bead_prefix from .loop/loop.toml

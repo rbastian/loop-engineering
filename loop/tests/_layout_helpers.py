@@ -1,6 +1,6 @@
-"""Run layout.sh with a fake herdr or a fake rex and inspect its pane operations.
+"""Run layout.sh with a fake rex and inspect its pane operations.
 
-No test calls the real herdr or rex, and no test sees the real processes of
+No test calls the real rex, and no test sees the real processes of
 this computer: a fake ps and a fake lsof come first on PATH (lpe-g81).
 """
 
@@ -15,42 +15,6 @@ from pathlib import Path
 from _loop_toml import values_of, write_exe, write_loop_toml, write_uv
 
 LAYOUT = Path(__file__).parents[2] / "skills/dev-env-setup/scripts/layout.sh"
-
-FAKE_HERDR = """record() {
-  printf '%s' "$1" >>"$HERDR_OPS_LOG"
-  shift
-  printf '\\t%s' "$@" >>"$HERDR_OPS_LOG"
-  printf '\\n' >>"$HERDR_OPS_LOG"
-}
-case "$1 $2" in
-  "tab list") cat "$HERDR_TABS" ;;
-  "pane list") cat "$HERDR_PANES" ;;
-  "tab create")
-    record tab create
-    if [ "${FAKE_NO_ID:-}" = window ]; then
-      echo '{"result":{}}'
-    else
-      echo '{"result":{"root_pane":{"pane_id":"p0"}}}'
-    fi
-    ;;
-  "pane split")
-    n=$(cat "$PANE_CMDS_LOG.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$PANE_CMDS_LOG.n"
-    record split "$3" "$5" "$7" "$9"
-    if [ "${FAKE_NO_ID:-}" = split ]; then
-      echo '{"result":{"pane":{}}}'
-    else
-      echo "{\\"result\\":{\\"pane\\":{\\"pane_id\\":\\"p$n\\"}}}"
-    fi
-    ;;
-  "pane swap") record swap "$4" "$6" ;;
-  "pane focus") record focus "$3" "$4" "$5" "$6" ;;
-  "pane rename") record rename "$3" "$4" ;;
-  "pane run")
-    printf '%s\\n' "$4" >>"$PANE_CMDS_LOG"
-    record run "$3" "$4"
-    ;;
-esac
-"""
 
 # The fake rex records each call as its arguments, one tab-separated line.
 FAKE_REX = """(IFS=$'\\t'; printf '%s\\n' "$*") >>"$REX_OPS_LOG"
@@ -89,11 +53,6 @@ def records(log: Path) -> list[list[str]]:
     if not log.exists():
         return []
     return [line.split("\t") for line in log.read_text().splitlines()]
-
-
-def operation_records(tmp_path: Path) -> list[list[str]]:
-    """The herdr operations, one list of words each."""
-    return records(tmp_path / "herdr-ops.log")
 
 
 def rex_records(tmp_path: Path) -> list[list[str]]:
@@ -149,9 +108,7 @@ def run_layout(
     codex: bool = True,
     agy: bool = True,
     freehand: bool = True,
-    panes: list[dict] | None = None,
-    tabs: list[dict] | None = None,
-    mode: str = "herdr",
+    mode: str = "rex",
     rex_windows: list[dict] | None = None,
     rex_blocks: list[dict] | None = None,
     ps: list[str] | None = None,
@@ -161,8 +118,7 @@ def run_layout(
     """Run layout.sh and return the result and run.sh variables per agent.
 
     LINES are KEY=value lines, for example CODER_ENGINE=fw. They go into
-    .loop/loop.toml on top of the base values. MODE is herdr, rex, both (Herdr
-    inside a Rex pane) or none. PS is the output of the fake ps, one
+    .loop/loop.toml on top of the base values. MODE is rex or none. PS is the output of the fake ps, one
     "PID ARGS" line each."""
     project = tmp_path / project_name
     (project / ".loop").mkdir(parents=True)
@@ -184,7 +140,6 @@ def run_layout(
 
     bin_dir = tmp_path / "bin"
     write_uv(bin_dir)
-    write_exe(bin_dir / "herdr", FAKE_HERDR)
     write_exe(bin_dir / "rex", FAKE_REX)
     write_exe(bin_dir / "ps", FAKE_PS)
     write_exe(bin_dir / "lsof", FAKE_LSOF)
@@ -212,9 +167,6 @@ def run_layout(
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "HOME": str(tmp_path),
         "PANE_CMDS_LOG": str(tmp_path / "pane-commands.log"),
-        "HERDR_OPS_LOG": str(tmp_path / "herdr-ops.log"),
-        "HERDR_PANES": write_json("panes.json", {"result": {"panes": panes or []}}),
-        "HERDR_TABS": write_json("tabs.json", {"result": {"tabs": tabs or []}}),
         "REX_OPS_LOG": str(tmp_path / "rex-ops.log"),
         "REX_WINDOWS": write_json("windows.json", {"windows": rex_windows or []}),
         "REX_BLOCKS": write_json(
@@ -223,14 +175,7 @@ def run_layout(
         "FAKE_PS_OUT": str(ps_out),
         "FAKE_LSOF_OUT": str(lsof_out),
     }
-    if mode in ("herdr", "both"):
-        full_env.update(
-            HERDR_ENV="1",
-            HERDR_WORKSPACE_ID="w1",
-            HERDR_TAB_ID="t1",
-            HERDR_PANE_ID="caller",
-        )
-    if mode in ("rex", "both"):
+    if mode == "rex":
         full_env["REX_BLOCK"] = "caller"
     full_env.update(env or {})
     result = subprocess.run(

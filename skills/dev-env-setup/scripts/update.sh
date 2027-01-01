@@ -264,7 +264,7 @@ if [ "$INSTALL" = ralph ]; then
         echo "These lines outside the interactive section still name ralph/. Change them by hand:"
         cat "$REFS"
     fi
-    echo "The RALPH_ variables are now LOOP_ variables. Rename each one that your shell or herdr setup sets:"
+    echo "The RALPH_ variables are now LOOP_ variables. Rename each one that your shell setup sets:"
     sed -n 's/^| `\(RALPH_[A-Z_]*\)` | `\(LOOP_[A-Z_]*\)` |$/  \1 -> \2/p' "$HARNESS/README.md"
 fi
 

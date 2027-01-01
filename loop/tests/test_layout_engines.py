@@ -3,12 +3,12 @@
 .loop/loop.toml names the engine and the model of [coder] and [reviewer], and
 the environment variables CODER_ENGINE, CODER_MODEL, REVIEWER_ENGINE and
 REVIEWER_MODEL override them for one start. layout.sh passes LOOP_ENGINE and LOOP_MODEL to both run.sh
-commands (lpe-6v6.3). These tests run layout.sh with a fake herdr on PATH that
-records each `herdr pane run` command.
+commands (lpe-6v6.3). These tests run layout.sh with a fake rex on PATH that
+records each `rex send` command.
 """
 
 import pytest
-from _layout_helpers import operation_records, run_layout
+from _layout_helpers import rex_records, run_layout
 
 
 def test_reviewer_on_fw_gets_engine_and_model_from_loop_toml(tmp_path):
@@ -40,7 +40,7 @@ def test_fw_with_an_empty_model_exits_1(tmp_path, role):
     table = role.lower()
     assert f"loop.toml: {table}.model: must be set when engine is fw" in result.stderr
     assert commands == {}
-    assert operation_records(tmp_path) == []
+    assert rex_records(tmp_path) == []
 
 
 @pytest.mark.parametrize("role", ["CODER", "REVIEWER"])
@@ -145,7 +145,7 @@ def test_unknown_engine_is_not_allowed_for_the_coder(tmp_path):
     )
     assert "is not valid" in result.stdout
     assert commands == {}
-    assert operation_records(tmp_path) == []
+    assert rex_records(tmp_path) == []
 
 
 def test_an_engine_override_is_still_checked(tmp_path):
@@ -194,7 +194,7 @@ def test_freehand_with_an_empty_model_exits_1(tmp_path, role):
         in result.stderr
     )
     assert commands == {}
-    assert operation_records(tmp_path) == []
+    assert rex_records(tmp_path) == []
 
 
 def test_summary_names_both_engines(tmp_path):
@@ -203,5 +203,5 @@ def test_summary_names_both_engines(tmp_path):
         ["CODER_ENGINE=fw", "CODER_MODEL=deepseek-flash-latest[1m]"],
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Bob: p0 (fw)" in result.stdout
+    assert "Bob: b0 (fw)" in result.stdout
     assert "(claude)" in result.stdout
