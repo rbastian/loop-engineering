@@ -255,14 +255,13 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("roles", parents=[sub_file], help="print the prompt block")
     args = parser.parse_args(argv)
 
-    if args.file is None:
-        try:
-            args.file = config_path()
-        except FileNotFoundError as error:
-            print(f"ERROR: {error}", file=sys.stderr)
-            return 1
     try:
-        values = load(args.file)
+        path = args.file or config_path()
+        values = load(path)
+    except FileNotFoundError as error:
+        # Only config_path raises it: no --file and no git repository.
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 1
@@ -270,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "get":
         table, _, key = args.key.partition(".")
         if key not in SCHEMA.get(table, {}):
-            print(f"{args.file.name}: {args.key}: unknown key", file=sys.stderr)
+            print(f"{path.name}: {args.key}: unknown key", file=sys.stderr)
             return 1
         print(_get(values, args.key))
     elif args.command == "export":

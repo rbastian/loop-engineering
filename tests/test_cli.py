@@ -12,6 +12,8 @@ import pytest
 
 from loop import cli
 
+from ._loop_toml import toml_text
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")
@@ -109,24 +111,7 @@ def test_uv_run_loop_version_and_help():
 
 def test_uv_run_loop_config_check(tmp_path):
     path = tmp_path / "loop.toml"
-    path.write_text(
-        textwrap.dedent(
-            """\
-            [project]
-            primary = "/p"
-            bead_prefix = "lpe"
-            human = "Rob"
-            [ship]
-            github_account = "rb"
-            [coder]
-            name = "Ralph"
-            worktree = "/p-ralph"
-            [reviewer]
-            name = "Alice"
-            worktree = "/p-alice"
-            """
-        )
-    )
+    path.write_text(toml_text({}))
     good = uv_loop("config", "--file", str(path), "check")
     assert (good.returncode, good.stderr) == (0, "")
     path.write_text(path.read_text().replace('"Alice"', '"Ralph"'))

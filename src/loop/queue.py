@@ -26,7 +26,7 @@ NO_READY = ("", "No issues found.")
 NO_READY_PART = "No ready work found"
 
 
-def run_bd(args: list[str]) -> tuple[int, str]:
+def _default_run_bd(args: list[str]) -> tuple[int, str]:
     """Run bd with color forced and stderr merged into stdout."""
     try:
         result = subprocess.run(
@@ -113,11 +113,7 @@ def _waiting(agent: str, run: RunBd) -> list[str]:
     if errors:
         return errors
     ids = {item["id"] for item in assigned if isinstance(item.get("id"), str)}
-    waiting = [
-        item
-        for item in blocked
-        if isinstance(item.get("id"), str) and item["id"] in ids
-    ]
+    waiting = [item for item in blocked if item.get("id") in ids]
     if not waiting:
         return ["(none)"]
     lines = [f"{len(waiting)} beads"]
@@ -131,8 +127,7 @@ def _waiting(agent: str, run: RunBd) -> list[str]:
 
 def render_queue(agent: str, *, run_bd: RunBd | None = None) -> str:
     """The three sections of AGENT's queue, without a final newline."""
-    # The parameter hides the module's run_bd, the default.
-    run = run_bd or globals()["run_bd"]
+    run = run_bd or _default_run_bd
     return "\n".join(
         [
             "In progress",

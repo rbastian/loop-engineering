@@ -1,7 +1,6 @@
 """loop.config: read and check .loop/loop.toml from the package (lpe-7zg.1)."""
 
 import io
-import json
 import os
 import shlex
 import subprocess
@@ -17,20 +16,7 @@ from hypothesis import strategies as st
 
 from loop import config
 
-DEFAULTS = {
-    "project.primary": "/work/project",
-    "project.bead_prefix": "lpe",
-    "project.human": "Rob Bastian",
-    "ship.github_account": "rbastian",
-    "coder.name": "Ralph",
-    "coder.engine": "claude",
-    "coder.model": "claude-opus-5-5",
-    "coder.worktree": "/work/project-ralph",
-    "reviewer.name": "Alice",
-    "reviewer.engine": "codex",
-    "reviewer.model": "gpt-5.5",
-    "reviewer.worktree": "/work/project-alice",
-}
+from ._loop_toml import toml_text
 
 SHELL_NAMES = [
     "PRIMARY",
@@ -47,24 +33,7 @@ SHELL_NAMES = [
     "REVIEWER_WORKTREE",
 ]
 
-ENGINES = ("claude", "codex", "fw", "agy", "freehand")
-
-
-def toml_string(value: str) -> str:
-    """VALUE as a TOML basic string. JSON's escapes are TOML's, but TOML also
-    escapes DEL and takes other characters as they are."""
-    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
-
-
-def toml_text(values: dict[str, str | None]) -> str:
-    """The text of a loop.toml: DEFAULTS with VALUES on top. None drops a key."""
-    tables: dict[str, list[str]] = {}
-    for path, value in {**DEFAULTS, **values}.items():
-        table, key = path.split(".")
-        lines = tables.setdefault(table, [])
-        if value is not None:
-            lines.append(f"{key} = {toml_string(value)}")
-    return "\n".join(f"[{t}]\n" + "\n".join(ls) + "\n" for t, ls in tables.items())
+ENGINES = config.ALLOWED["coder.engine"]
 
 
 def run(path: Path, *args: str) -> SimpleNamespace:
@@ -292,6 +261,14 @@ def test_main_reads_the_projects_loop_toml_by_default(repo, monkeypatch, capsys)
     monkeypatch.chdir(repo)
     assert config.main(["get", "coder.name"]) == 0
     assert capsys.readouterr().out == "Ralph\n"
+
+
+def test_main_names_an_unknown_key_of_the_default_file(repo, monkeypatch, capsys):
+    (repo / ".loop").mkdir()
+    (repo / ".loop" / "loop.toml").write_text(toml_text({}))
+    monkeypatch.chdir(repo)
+    assert config.main(["get", "coder.nope"]) == 1
+    assert capsys.readouterr().err == "loop.toml: coder.nope: unknown key\n"
 
 
 def test_main_outside_a_repo_exits_1_with_an_error(tmp_path, monkeypatch, capsys):

@@ -230,7 +230,7 @@ def test_default_run_bd_forces_color_and_merges_stderr(tmp_path, monkeypatch):
     )
     bd.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}/usr/bin:/bin")
-    code, out = queue.run_bd(["ready", "--assignee=R"])
+    code, out = queue._default_run_bd(["ready", "--assignee=R"])
     assert code == 3
     assert "color=1 args=ready --assignee=R" in out
     assert "oops" in out
@@ -238,11 +238,13 @@ def test_default_run_bd_forces_color_and_merges_stderr(tmp_path, monkeypatch):
 
 def test_default_run_bd_without_bd(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert queue.run_bd(["ready"]) == (127, "bd not found on PATH")
+    assert queue._default_run_bd(["ready"]) == (127, "bd not found on PATH")
 
 
 def test_main_prints_the_queue(monkeypatch, capsys):
-    monkeypatch.setattr(queue, "run_bd", replies(ok([]), (0, ""), ok([]), ok([])))
+    monkeypatch.setattr(
+        queue, "_default_run_bd", replies(ok([]), (0, ""), ok([]), ok([]))
+    )
     assert queue.main(["Ralph"]) == 0
     assert capsys.readouterr().out == (
         "In progress\n(none)\nReady next\n(none)\nWaiting\n(none)\n"

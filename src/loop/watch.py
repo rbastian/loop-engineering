@@ -35,9 +35,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from loop.watcher import core, summary
 from loop.watcher.core import PREFIX_WARNING, Watcher, agent_name
+
+if TYPE_CHECKING:
+    from loop.watcher.render import Renderer
 
 
 def bd_title(bead: str) -> str | None:
@@ -128,7 +132,7 @@ def main(argv: list | None = None) -> int:
         pinned.stop()
 
 
-def run(args, log_dir: Path, watcher: Watcher, renderer) -> int:
+def run(args, log_dir: Path, watcher: Watcher, renderer: "Renderer") -> int:
     if args.file == Path("-"):
         core.pump(sys.stdin, lambda line: watcher.feed(line, renderer=renderer))
         watcher.flush(renderer)
