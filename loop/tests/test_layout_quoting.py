@@ -21,7 +21,7 @@ def commands_by_kind(tmp_path, result):
     }
 
 
-@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+@pytest.mark.parametrize("mode", ["rex", "none"])
 def test_spaces_and_globs_stay_one_argument(tmp_path, mode):
     result, commands = run_layout(
         tmp_path,
@@ -62,7 +62,7 @@ def test_spaces_and_globs_stay_one_argument(tmp_path, mode):
         assert shlex.split(blocks["Beads"][0]) == ["cd", str(project)]
 
 
-@pytest.mark.parametrize("mode", ["herdr", "rex", "none"])
+@pytest.mark.parametrize("mode", ["rex", "none"])
 def test_an_empty_bead_prefix_stops_layout(tmp_path, mode):
     # config.py rejects an empty bead prefix (lpe-3or.8), so no empty value
     # reaches a command.

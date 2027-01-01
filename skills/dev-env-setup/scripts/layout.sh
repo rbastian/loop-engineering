@@ -17,20 +17,16 @@
 # on claude, so the reviewer reviews with a different model. On codex and agy
 # the model has no default, and run.sh uses the CLI's default model. fw and
 # freehand have no default model, so an agent on fw or freehand needs one.
-# The environment picks the terminal manager: HERDR_ENV=1 selects Herdr, and a
-# non-empty REX_BLOCK selects Rex. Herdr wins when both are set, because Herdr
-# panes inside a Rex pane inherit REX_BLOCK. layout.sh keeps the checks, the
-# arrangement and the commands, and sources layout-herdr.sh or layout-rex.sh,
-# which make every call to the terminal manager. With neither, layout.sh runs
-# the same checks, prints the command for each terminal and exits 0; it opens
-# and starts nothing.
+# The environment picks the terminal manager: a non-empty REX_BLOCK selects
+# Rex. layout.sh keeps the checks, the arrangement and the commands, and
+# sources layout-rex.sh, which makes every call to the terminal manager.
+# Outside Rex, layout.sh runs the same checks, prints the command for each
+# terminal and exits 0; it opens and starts nothing.
 # Refuses to run while a run.sh loop of the project runs on this computer, in
 # any terminal, and while a tab or pane of this layout exists.
 set -euo pipefail
 
-if [ "${HERDR_ENV:-}" = 1 ]; then
-    TERMINAL=herdr
-elif [ -n "${REX_BLOCK:-}" ]; then
+if [ -n "${REX_BLOCK:-}" ]; then
     TERMINAL=rex
 else
     TERMINAL=
@@ -145,7 +141,7 @@ print_block() {
     printf '==> %s\ncd %s\n%s\n\n' "$1" "$(q "$2")" "$3"
 }
 if [ -z "$TERMINAL" ]; then
-    echo "No terminal manager found (HERDR_ENV is not 1 and REX_BLOCK is empty)."
+    echo "No terminal manager found (REX_BLOCK is empty)."
     echo "Open a new terminal for each block below, in this order, and paste the"
     echo "lines under its heading."
     echo
@@ -164,7 +160,7 @@ fi
 need_pane_id() {
     [ -n "$1" ] || { echo "ERROR: $TERMINAL returned no pane ID for $2" >&2; return 1; }
 }
-# shellcheck source=layout-herdr.sh
+# shellcheck source=layout-rex.sh
 . "$SCRIPT_DIR/layout-$TERMINAL.sh"
 tm_refuse_existing "$LABEL"
 

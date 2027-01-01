@@ -78,31 +78,20 @@ def test_bootstrap_keeps_an_existing_stamp(tmp_path):
 
 # Case 8: layout.sh prints the drift line.
 
-HERDR_STUB = """#!/bin/bash
-echo '{"result":{"tabs":[],"panes":[],"root_pane":{"pane_id":"p1"},"pane":{"pane_id":"p2"}}}'
-"""
-
-
 def run_layout(tmp_path: Path, project: Path) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "layout-bin"
     write_uv(bin_dir)
-    herdr = bin_dir / "herdr"
-    herdr.write_text(HERDR_STUB)
-    herdr.chmod(0o755)
     # No processes, so that layout.sh never sees the real loops (lpe-g81).
     write_exe(bin_dir / "ps", "")
     for tree in (f"{project}-bob", f"{project}-carol"):
         Path(tree).mkdir(exist_ok=True)
         Path(tree, ".git").write_text("gitdir: elsewhere\n")
+    # No REX_BLOCK: layout.sh prints the commands, after the drift line.
     result = subprocess.run(
         ["/bin/bash", str(LAYOUT), str(project)],
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "HOME": str(tmp_path),
-            "HERDR_ENV": "1",
-            "HERDR_WORKSPACE_ID": "w1",
-            "HERDR_TAB_ID": "t1",
-            "HERDR_PANE_ID": "p0",
             **GIT_ENV,
         },
         capture_output=True,

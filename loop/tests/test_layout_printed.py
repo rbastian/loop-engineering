@@ -1,6 +1,6 @@
 """skills/dev-env-setup/scripts/layout.sh without a terminal manager (lpe-g81).
 
-With neither HERDR_ENV=1 nor REX_BLOCK, layout.sh runs the same checks, then
+Without REX_BLOCK, layout.sh runs the same checks, then
 prints one block for each terminal and exits 0. It opens and starts nothing.
 """
 
@@ -10,7 +10,6 @@ import subprocess
 import pytest
 from _layout_helpers import (
     LAYOUT,
-    operation_records,
     printed_blocks,
     rex_records,
     run_layout,
@@ -20,7 +19,6 @@ from _layout_helpers import (
 def printed(tmp_path, lines=(), env=None, **kwargs):
     result, commands = run_layout(tmp_path, list(lines), env, mode="none", **kwargs)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert operation_records(tmp_path) == []
     assert rex_records(tmp_path) == []
     return result, commands, printed_blocks(result.stdout)
 

@@ -1,15 +1,15 @@
 """skills/dev-env-setup/scripts/layout.sh in Rex (lpe-g81).
 
-With REX_BLOCK set and no HERDR_ENV, layout.sh sources layout-rex.sh. The
+With REX_BLOCK set, layout.sh sources layout-rex.sh. The
 fake rex records the arguments of each call.
 """
 
+import re
 import shlex
 
 import pytest
 from _layout_helpers import (
     LAYOUT,
-    operation_records,
     rex_options,
     rex_records,
     run_layout,
@@ -21,10 +21,9 @@ def rex_layout(tmp_path, lines=(), env=None, **kwargs):
     return result, commands, [rex_options(args) for args in rex_records(tmp_path)]
 
 
-def test_rex_opens_the_same_panes_as_herdr(tmp_path):
+def test_rex_opens_all_panes_in_order(tmp_path):
     result, _, calls = rex_layout(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert operation_records(tmp_path) == []
     project = str(tmp_path / "proj")
     # Every call selects the session of the caller through REX_BLOCK.
     assert all(options.get("s") == "caller" for _, options in calls)
@@ -88,10 +87,21 @@ def test_rex_opens_the_same_panes_as_herdr(tmp_path):
         f"{project}/.loop/REVIEWER.md",
     ]
     assert "LOOP_ENGINE=claude" in words["b1"]
+    for block in ("b0", "b1"):
+        assert "LOOP_STREAM_LOG=1" in words[block]
+        assert "LOOP_SHOW_BEAD=1" in words[block]
 
     # The focus goes back to the caller.
     assert (["focus", "caller"], {"s": "caller"}) in calls
     assert "Bob: b0 (claude)" in result.stdout
+
+
+def test_layout_sh_has_no_rex_command():
+    """The adapter makes every call to the terminal manager."""
+    command = re.compile(r"(^|\$\(|[;&|]|\bthen|\bdo)\s*rex\b")
+    for line in LAYOUT.read_text().splitlines():
+        code = line.split("#", 1)[0] if line.lstrip().startswith("#") else line
+        assert not command.search(code), line
 
 
 @pytest.mark.parametrize(

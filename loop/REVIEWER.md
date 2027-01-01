@@ -98,7 +98,7 @@ The round number `<n>` is the value of `bd state <id> round` plus one. No value 
 
    Then go through the acceptance criteria one by one, and find the evidence for each yourself: a test that covers the case and passes in your gate run (step 6), a command that you run, or a line of the diff that you read. The coder's note alone is not evidence that a criterion is verified. Give each criterion one of three outcomes:
    - **verified**: you checked it. Name how: a test name, a command, or a file and line.
-   - **trusted**: you cannot repeat the check in your session, for example a manual run that needs herdr, caffeinate or the real network, and a coder's note reports the result. Name that note.
+   - **trusted**: you cannot repeat the check in your session, for example a manual run that needs Rex, caffeinate or the real network, and a coder's note reports the result. Name that note.
    - **not verified**: neither of the above. This is a blocking finding. Write it as `Review round <n> failed: acceptance <k> not verified: <why>`.
 
    For a criterion that says "Prove it with a property test.", the evidence is a test that generates its inputs, not a list of examples. Read how it generates them. Inputs narrower than the criterion, or a filter that removes inputs which the criterion covers, mean **not verified**. An exclusion that names a bug bead and that the coder explained in a `Departure:` note is a routine departure and not a weakened test: judge it by the departure rules instead.
