@@ -260,8 +260,6 @@ def test_freehand_is_allowed_for_both_roles(tmp_path):
     assert loaded["reviewer"]["engine"] == "freehand"
 
 
-
-
 @pytest.mark.parametrize(
     "old, path",
     [

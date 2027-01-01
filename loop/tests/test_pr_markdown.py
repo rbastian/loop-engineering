@@ -18,7 +18,9 @@ HEREDOC_START = "--body-file - <<'EOF'"
 PASS = PASS_PATHS[0]
 FAIL_1, ESCALATE = FAIL_PATHS
 COMMENT_PATHS = (PASS, FAIL_1, ESCALATE)
-CODER_STEP_13 = CODER.split("13. **In `pr` mode")[1].split("\n14. ")[0]
+CODER_STEP_13 = CODER.split("13. **Push and open the pull request.**")[1].split(
+    "\n14. "
+)[0]
 
 EVIDENCE_TABLE = "| # | Outcome | Evidence |"
 

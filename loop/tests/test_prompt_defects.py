@@ -22,7 +22,6 @@ CODER_STEP_14 = CODER.split("14. **Hand the bead to the reviewer.**")[1].split(
 )[0]
 DOD = section(CODER, "Definition of Done")
 BLOCKING_RULES = REVIEWER.split("**Blocking**")[1].split("### Phase 2")[0]
-SOUND_DEPARTURE = "Sound departure in `local` mode → escalate to the human"
 
 NO_TEST_RULE = (
     "A test is required where the project has a test harness for the changed "
@@ -138,25 +137,17 @@ def test_an_already_merged_branch_finishes_the_bookkeeping():
         "bd close <id>",
         'bd set-state <id> loop=done --reason "PR already merged"',
     ]
-    local = [
-        'bd note <id> "Closed: <branch> already merged to main"',
-        "bd close <id>",
-        'bd set-state <id> loop=accept --reason "Already merged"',
-        'bd update <id> --assignee="$HUMAN"',
-    ]
-    pr_text, local_text = text.split("- `local` mode:")
-    for block, commands in ((pr_text, pr), (local_text, local)):
-        assert in_order(block, commands), commands
-        assert "git branch -D <branch>" in block
+    assert in_order(text, pr), pr
+    assert "git branch -D <branch>" in text
+    assert "loop=accept" not in text
 
 
-def test_the_recovery_exception_is_named_for_done_and_accept():
-    for value in ("done", "accept"):
-        assert "recovery" in table_row(CODER, f"loop={value}").lower(), value
-        assert "recovery" in table_row(LOOP_README, value).lower(), value
+def test_the_recovery_exception_is_named_for_done():
+    assert "recovery" in table_row(CODER, "loop=done").lower()
+    assert "recovery" in table_row(LOOP_README, "done").lower()
     reviewer_prose = REVIEWER.split("The coder sets `coding`")[1].split("\n\n")[0]
     assert "recovery" in reviewer_prose
-    assert "`done`" in reviewer_prose and "`accept`" in reviewer_prose
+    assert "`done`" in reviewer_prose and "`accept`" not in reviewer_prose
 
 
 # Defect 6: the Note for the reviewer.
@@ -179,13 +170,12 @@ def test_the_blocking_rules_give_the_three_departure_cases():
     assert "no note explains is a blocking finding" in departures
     assert "`Departure:` note" in departures
     assert "unsound" in departures
-    assert "`pr` mode" in departures and "`local` mode" in departures
+    assert "`local` mode" not in departures
     assert "### Departures from the design" in departures
-    assert SOUND_DEPARTURE in departures
 
 
 def test_the_pr_pass_comment_names_a_departure_before_checked():
-    pass_text = section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
+    pass_text = section(REVIEWER, "Pass → ready for the human to merge")
     commands = fenced(pass_text)
     body = commands[commands.index("gh pr comment") :]
     summary = body.index("<method>: <k> findings (<b> blocking)")
@@ -193,41 +183,6 @@ def test_the_pr_pass_comment_names_a_departure_before_checked():
     checked = body.index("### Checked")
     assert summary < departures < checked
     assert "Review summary: Departure from the design:" in pass_text
-
-
-def test_a_sound_departure_in_local_mode_escalates_without_a_bounce():
-    text = section(REVIEWER, SOUND_DEPARTURE)
-    commands = fenced(text)
-    expected = [
-        'bd note <id> "Acceptance evidence:',
-        (
-            'bd note <id> "Escalated to $HUMAN after review round <n>: decision '
-            'needed on departure from the design: <summary>"'
-        ),
-        "bd set-state <id> loop=escalated",
-        'bd update <id> --assignee="$HUMAN"',
-    ]
-    assert in_order(commands, expected)
-    assert "Review round <n> failed:" not in commands
-    assert "bd set-state <id> round" not in commands
-
-
-def test_the_local_pass_does_not_merge_a_sound_departure():
-    assert SOUND_DEPARTURE in section(REVIEWER, "Pass in `local` mode → merge")
-
-
-def test_the_escalated_rows_and_self_check_name_the_departure():
-    for row in (
-        table_row(REVIEWER, "loop=escalated"),
-        table_row(LOOP_README, "escalated"),
-    ):
-        assert "departure" in row, row
-    self_check = section(REVIEWER, "Self-check: Am I done?")
-    (escalated,) = [
-        line for line in self_check.splitlines() if "**Escalated:**" in line
-    ]
-    assert "departure" in escalated
-    assert "Review round <n> failed:" in escalated
 
 
 # Criterion 8: the READMEs agree with the prompts.

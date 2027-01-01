@@ -17,7 +17,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from _loop_toml import CONFIG_PY
 from test_update import (
     advance_clone,

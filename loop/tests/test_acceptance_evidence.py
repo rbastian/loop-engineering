@@ -1,8 +1,8 @@
 """The reviewer writes the evidence for each acceptance criterion (lpe-jv4).
 
 The reviewer checks each criterion itself, labels it verified, trusted or not
-verified, and writes one 'Acceptance evidence:' note per review round. In pr
-mode the PR comment carries the same list.
+verified, and writes one 'Acceptance evidence:' note per review round. The
+PR comment carries the same list.
 """
 
 from test_review_method import LOOP_README, REVIEWER, fenced, section, step
@@ -11,8 +11,7 @@ EVIDENCE_NOTE = 'bd note <id> "Acceptance evidence:'
 SUMMARY_NOTE = 'bd note <id> "Review summary:'
 
 PASS_PATHS = [
-    "Pass in `pr` mode → ready for the human to merge",
-    "Pass in `local` mode → merge",
+    "Pass → ready for the human to merge",
 ]
 FAIL_PATHS = [
     "Fail in round 1 → back to the coder",
@@ -31,7 +30,7 @@ def test_step_4_defines_the_three_outcomes():
     for outcome in ("**verified**", "**trusted**", "**not verified**"):
         assert outcome in text, outcome
     assert "Review round <n> failed: acceptance <k> not verified: <why>" in text
-    assert "each Phase 2 `gh pr comment` carries the same entries" in text
+    assert "Each Phase 2 `gh pr comment` carries the same entries" in text
     assert "blocking" in text
 
 
@@ -56,22 +55,10 @@ def test_every_pr_comment_template_carries_the_list():
         assert "as in Phase 1 step 4> |" in comment, heading
 
 
-def test_a_merge_wait_resume_does_not_write_a_second_evidence_note():
-    phase0 = section(REVIEWER, "Phase 0 — Resume check (ALWAYS FIRST)")
-    (bullet,) = [
-        line
-        for line in phase0.splitlines()
-        if line.lstrip().startswith("- **`merge-wait`**")
-    ]
-    assert "Acceptance evidence:" in bullet
-
-
 def test_the_self_check_lists_the_evidence_note_for_every_pass_and_fail():
     text = section(REVIEWER, "Self-check: Am I done?")
     for state in (
-        "**Ready to merge (`pr` mode):**",
-        "**Merged (`local` mode):**",
-        "**Awaiting merge (`local` mode):**",
+        "**Ready to merge:**",
         "**Bounced:**",
         "**Escalated:**",
     ):

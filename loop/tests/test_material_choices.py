@@ -162,7 +162,7 @@ def test_the_reviewer_has_the_four_choice_rules_before_the_departure_rules():
     assert "did not approve is a blocking finding" in choices
     for place in ("`Decision:` note", "`Note for $REVIEWER:`", "only in the diff"):
         assert place in choices, place
-    assert "both ship modes" in choices
+    assert "also when the reason is sound" in choices
     assert "approved" in choices and "not a finding" in choices
     assert "missing `Decision:` note" in choices and "non-blocking" in choices
 
@@ -170,17 +170,13 @@ def test_the_reviewer_has_the_four_choice_rules_before_the_departure_rules():
 def test_the_departure_rules_name_routine_departures():
     departures = BLOCKING_RULES.split("**Departures from the design.**")[1]
     sound = [line for line in departures.splitlines() if "reason is sound" in line]
-    assert len(sound) == 2
+    assert len(sound) == 1
     assert all("routine" in line for line in sound)
-    local = section(REVIEWER, "Sound departure in `local` mode → escalate to the human")
-    assert "routine departure" in local
-    local_pass = section(REVIEWER, "Pass in `local` mode → merge")
-    assert "routine departure" in local_pass
 
 
 # Criterion 5: ### Decisions in the pr pass comment only.
 def test_decisions_sit_between_departures_and_checked_in_the_pass_comment():
-    text = section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
+    text = section(REVIEWER, "Pass → ready for the human to merge")
     body = fenced(text)
     assert in_order(
         body,

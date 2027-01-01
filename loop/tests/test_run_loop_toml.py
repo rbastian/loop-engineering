@@ -91,9 +91,7 @@ def roles_block(text: str) -> dict[str, str]:
 
 
 def test_an_invalid_loop_toml_stops_before_anything_runs(tmp_path):
-    run_sh, env = setup(
-        tmp_path, {"coder.engine": "gemini", "ship.github_account": ""}
-    )
+    run_sh, env = setup(tmp_path, {"coder.engine": "gemini", "ship.github_account": ""})
     result = run(tmp_path, run_sh, env)
     out = result.stdout + result.stderr
     assert result.returncode == 1

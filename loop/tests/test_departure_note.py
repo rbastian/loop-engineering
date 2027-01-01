@@ -12,8 +12,6 @@ from test_prompt_defects import (
     BLOCKING_RULES,
     CODER_STEP_14,
     README,
-    SOUND_DEPARTURE,
-    table_row,
 )
 from test_review_method import LOOP_README, REVIEWER, fenced, section, step
 
@@ -26,8 +24,7 @@ CHOICES = BLOCKING_RULES.split("Judge the coder's choices")[1].split(
     "**Departures from the design.**"
 )[0]
 PHASE2_INTRO = section(REVIEWER, "Phase 2 — Outcome").split("#### ")[0]
-PR_PASS = section(REVIEWER, "Pass in `pr` mode → ready for the human to merge")
-LOCAL_SECTION = section(REVIEWER, SOUND_DEPARTURE)
+PR_PASS = section(REVIEWER, "Pass → ready for the human to merge")
 
 
 def sentences(text: str) -> list[str]:
@@ -98,13 +95,6 @@ def test_a_departure_that_no_note_explains_blocks_also_when_sound():
     assert "sound" in rule
 
 
-def test_the_escalated_row_and_the_local_section_name_the_departure_note():
-    assert "`Departure:` note" in table_row(REVIEWER, "escalated")
-    assert "`Note for $REVIEWER:`" not in table_row(REVIEWER, "escalated")
-    assert "`Departure:` note" in LOCAL_SECTION
-    assert "`Note for $REVIEWER:`" not in LOCAL_SECTION
-
-
 # Criterion 3: the PR comment lists every Departure: note.
 def test_the_pass_comment_has_one_bullet_for_each_departure_note():
     body = fenced(PR_PASS)
@@ -139,7 +129,6 @@ def test_several_departures_follow_the_one_summary_marker():
 
 # Criterion 4: the READMEs name the note.
 def test_loop_readme_names_the_departure_note():
-    assert '"Departure:"' in table_row(LOOP_README, "escalated")
     (comment,) = [
         line
         for line in LOOP_README.splitlines()

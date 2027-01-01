@@ -12,7 +12,7 @@ TEMPLATE = (LOOP / "project.template.md").read_text()
 CODER = (LOOP / "CODER.md").read_text()
 REVIEWER = (LOOP / "REVIEWER.md").read_text()
 
-HEADING = "### Remote actions in `pr` mode"
+HEADING = "### Remote actions"
 
 
 def gh_commands(text: str) -> set[str]:
@@ -22,13 +22,15 @@ def gh_commands(text: str) -> set[str]:
 def test_the_template_has_the_list_once_with_the_account_field():
     """The template explains the account. Its value is in loop.toml."""
     assert TEMPLATE.count(HEADING) == 1
+    assert "Remote actions in `pr` mode" not in TEMPLATE
     assert "`GITHUB_ACCOUNT` is the GitHub account" in TEMPLATE
     assert "GITHUB_ACCOUNT=" not in TEMPLATE
 
 
 def test_both_prompts_point_to_the_list():
     for prompt in (CODER, REVIEWER):
-        assert HEADING.removeprefix("### ") in prompt
+        assert '"Remote actions"' in prompt
+        assert "Remote actions in `pr` mode" not in prompt
 
 
 def test_the_coder_uses_only_allowed_gh_commands():
