@@ -210,7 +210,6 @@ def test_a_sound_departure_in_local_mode_escalates_without_a_bounce():
     assert in_order(commands, expected)
     assert "Review round <n> failed:" not in commands
     assert "bd set-state <id> round" not in commands
-    assert "metrics.py" in text
 
 
 def test_the_local_pass_does_not_merge_a_sound_departure():

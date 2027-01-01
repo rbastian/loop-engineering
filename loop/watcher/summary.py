@@ -1,7 +1,7 @@
 """The cost note path: one finished session log to its summary and its note.
 
 run.sh calls `watch.py --summary` after every session and writes the note
-this module words, and metrics.py reads that note back. It imports neither
+this module words. It imports neither
 rich, watch.py nor any display code, so the accounting cannot break with the
 terminal view.
 """

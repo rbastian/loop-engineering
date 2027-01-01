@@ -19,13 +19,11 @@ import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
-from datetime import UTC, date, datetime
 from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
 
 import config
-import metrics
 import run
 import watch
 from _loop_toml import write_loop_toml
@@ -177,73 +175,6 @@ def test_a_shell_reads_back_exactly_the_exported_values(values):
     words = shlex.split(config_export(values))
     pairs = dict(word.split("=", 1) for word in words)
     assert pairs == {name: values[path] for name, path in config.SHELL_NAMES.items()}
-
-
-# --- metrics.py --since ----------------------------------------------------
-
-CODING_AT = "2026-01-01T10:00:00Z"
-
-
-def bead_rows(bead_id: str, pr: int) -> list[dict]:
-    """A bead with a PR, and its first loop -> coding event."""
-    return [
-        {
-            "id": bead_id,
-            "title": f"Title of {bead_id}",
-            "issue_type": "task",
-            "status": "in_progress",
-            "notes": f"PR opened: #{pr} https://example.invalid/{pr}",
-        },
-        {
-            "id": f"{bead_id}.1",
-            "title": metrics.CODING_EVENT,
-            "issue_type": "event",
-            "created_at": CODING_AT,
-            "parent": bead_id,
-        },
-    ]
-
-
-def metrics_ids(rows: list[dict], lookups: dict, *args: str) -> list[str]:
-    """The bead IDs that metrics.py --json lists, in pr mode, with the merge
-    lookup of each PR number from LOOKUPS."""
-
-    class FakeGithub:
-        def __init__(self, account: str) -> None:
-            pass
-
-        def merged_at(self, number: int):
-            return lookups[number]
-
-    out = io.StringIO()
-    with (
-        patch.object(metrics, "read_settings", return_value=("acct", "pr", [])),
-        patch.object(metrics, "read_beads", return_value=rows),
-        patch.object(metrics, "Github", FakeGithub),
-        redirect_stdout(out),
-        redirect_stderr(io.StringIO()),
-    ):
-        assert metrics.main(["--json", *args]) == 0
-    return [bead["id"] for bead in json.loads(out.getvalue())["beads"]]
-
-
-# Criterion 5.
-@given(st.dates())
-def test_all_lists_unmerged_and_unknown_beads_for_any_since_date(since):
-    rows = bead_rows("lpe-open", 1) + bead_rows("lpe-unknown", 2)
-    lookups = {1: (True, None), 2: (False, None)}
-    ids = metrics_ids(rows, lookups, "--all", "--since", since.isoformat())
-    assert ids == ["lpe-open", "lpe-unknown"]
-
-
-# Criterion 6.
-@given(st.dates(), st.datetimes(timezones=st.just(UTC)), st.booleans())
-def test_a_merged_bead_is_listed_when_it_merged_on_or_after_since(
-    since: date, merged: datetime, all_beads: bool
-):
-    args = ["--since", since.isoformat()] + (["--all"] if all_beads else [])
-    ids = metrics_ids(bead_rows("lpe-merged", 1), {1: (True, merged)}, *args)
-    assert ids == (["lpe-merged"] if merged.date() >= since else [])
 
 
 # --- watch.drain -----------------------------------------------------------
