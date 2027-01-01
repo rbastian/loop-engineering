@@ -7,12 +7,15 @@ fake claude, and a fake sleep that stops the loop at its first 30-second
 pause and lists the loop's other children in children.txt.
 """
 
+import errno
+import io
 import os
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import run
@@ -325,3 +328,93 @@ def test_run_py_and_lib_sh_agree_on_the_drift(tmp_path, listing, behind):
         "no stamp": "",
     }
     assert line == expected[behind]
+
+
+# AC14: the limit ends a session while a process outside the agent's group
+# holds its stdout open.
+
+# A child in its own session (setsid) that keeps the agent's stdout open. Its
+# stderr goes to /dev/null, so that it does not hold the test's pipe open.
+ORPHAN = (
+    "perl -e 'use POSIX; if (!fork) { POSIX::setsid();"
+    ' open F, ">$ENV{WORK}/orphan.pid"; print F $$; close F;'
+    ' open STDERR, ">/dev/null"; exec "/bin/sleep", "300" }\'\n'
+)
+
+
+@pytest.mark.parametrize("agent", ["exits at once", "hangs as well"])
+def test_the_limit_ends_a_session_whose_stdout_a_setsid_child_holds(tmp_path, agent):
+    body = ORPHAN + (
+        "exit 0\n" if agent == "exits at once" else "exec /bin/sleep 301\n"
+    )
+    env = setup_loop(tmp_path, body)
+    env["LOOP_STREAM_LOG"] = "1"
+    env["LOOP_LOG_DIR"] = str(tmp_path / "logs")
+    env["LOOP_SESSION_TIMEOUT"] = "2s"
+    try:
+        result = run_loop(tmp_path, env, timeout=30)
+    finally:
+        orphan = tmp_path / "orphan.pid"
+        if orphan.exists():
+            try:
+                os.kill(int(orphan.read_text()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    assert "claude session timed out after 2s\n" in result.stdout, (
+        result.stdout + result.stderr
+    )
+    # The loop goes on to its next pause, where the fake sleep stops it.
+    assert result.returncode == 143
+    assert not alive(claude_pid(tmp_path))
+
+
+# AC15: a problem with the session log never stops the loop.
+
+
+def test_a_log_folder_that_is_not_writable_does_not_stop_the_loop(tmp_path):
+    env = setup_loop(tmp_path, "echo hello\nexit 3\n")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    logs.chmod(0o555)
+    env["LOOP_STREAM_LOG"] = "1"
+    env["LOOP_LOG_DIR"] = str(logs)
+    try:
+        result = run_loop(tmp_path, env)
+    finally:
+        logs.chmod(0o755)
+    assert "hello\nclaude exited with 3\n" in result.stdout, (
+        result.stdout + result.stderr
+    )
+    assert "Permission denied" in result.stderr
+    assert result.returncode == 143
+
+
+class FullDisk(io.RawIOBase):
+    """A file on a full disk: every write fails with ENOSPC."""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, _data) -> int:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
+# With a small buffer the write fails. With the default buffer the write
+# succeeds, the flush fails, and the close fails again, because the buffer still
+# holds the bytes of the failed flush.
+@pytest.mark.parametrize("buffer_size", [8, io.DEFAULT_BUFFER_SIZE])
+def test_a_full_disk_during_the_log_does_not_stop_the_session(
+    tmp_path, monkeypatch, capfd, buffer_size
+):
+    log = io.BufferedWriter(FullDisk(), buffer_size=buffer_size)
+    monkeypatch.setattr(run, "open_log", lambda _path: log)
+    loop = SimpleNamespace(session_limit=60)
+    cmd = ["/bin/sh", "-c", "printf 'hello, full disk\\n'; exit 3"]
+
+    code = run.Loop.run_session(loop, cmd, str(tmp_path / "session.jsonl"))
+
+    assert code == 3
+    assert log.closed
+    out, err = capfd.readouterr()
+    assert out == "hello, full disk\n"
+    assert os.strerror(errno.ENOSPC) in err

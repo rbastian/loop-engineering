@@ -73,6 +73,7 @@ loop with a fake sleep and a fake clock.
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -325,16 +326,28 @@ def logical_cwd() -> str:
 
 
 # Copy the agent's stdout to each sink, as tee -a did: raw bytes, flushed as
-# they arrive, until end of file. A sink that fails is dropped, and the copy
-# goes on to the others.
-def copy_output(source, sinks: list) -> None:
+# they arrive, until end of file. A sink that fails prints its error and is
+# dropped, and the copy goes on to the others. When WAKE is a file descriptor,
+# the copy also ends as soon as WAKE is readable, without waiting for end of
+# file: a process that left the agent's process group can hold stdout open.
+def copy_output(source, sinks: list, wake: int | None = None) -> None:
     sinks = list(sinks)
-    while chunk := source.read1(65536):
+    while True:
+        if wake is not None:
+            ready, _, _ = select.select([source, wake], [], [])
+            if wake in ready:
+                return
+        # read1 does one read of the pipe and keeps no bytes back, so select
+        # sees every byte that is still to be read.
+        chunk = source.read1(65536)
+        if not chunk:
+            return
         for sink in list(sinks):
             try:
                 sink.write(chunk)
                 sink.flush()
-            except OSError:
+            except OSError as error:
+                log_error(getattr(sink, "name", "output"), error)
                 sinks.remove(sink)
 
 
@@ -437,6 +450,9 @@ class Watchdog:
 
     def __init__(self, proc: subprocess.Popen, limit: int, start: int | None):
         self.proc = proc
+        # Readable once the watchdog has fired and stopped the group, so that
+        # the copy of stdout ends without waiting for end of file.
+        self.fired_fd, self.fired_w = os.pipe()
         self.limit = limit
         self.start = start
         self.lock = threading.RLock()
@@ -475,8 +491,10 @@ class Watchdog:
         with self.lock:
             self.sleeper = None
 
+    # The limit applies until the session ends, also when the group is gone:
+    # a process that left the group can hold the agent's stdout open.
     def run(self) -> None:
-        while self.alive():
+        while not self.cancelled():
             elapsed = self.elapsed()
             left = self.limit if elapsed is None else self.limit - elapsed
             if left <= 0:
@@ -485,10 +503,9 @@ class Watchdog:
                         return
                     self.fired = True
                 stop_group(self.proc.pid, 60, self.alive, self.sleep, self.cancelled)
+                os.write(self.fired_w, b"x")
                 return
             self.sleep(min(left, 5))
-            if self.cancelled():
-                return
 
     def stop(self, abort: bool = False) -> bool:
         """End the watchdog and return whether it fired. A watchdog that fired
@@ -504,6 +521,11 @@ class Watchdog:
                     except OSError:
                         pass
         self.thread.join()
+        # run_session can call stop twice: a signal after the first stop.
+        if self.fired_fd >= 0:
+            os.close(self.fired_fd)
+            os.close(self.fired_w)
+            self.fired_fd = self.fired_w = -1
         return self.fired
 
 
@@ -1049,10 +1071,14 @@ class Loop:
             if session_log:
                 log = open_log(session_log)
                 try:
-                    copy_output(proc.stdout, [sys.stdout.buffer, *filter(None, [log])])
+                    copy_output(
+                        proc.stdout,
+                        [sys.stdout.buffer, *filter(None, [log])],
+                        watchdog.fired_fd if watchdog else None,
+                    )
                 finally:
                     if log is not None:
-                        log.close()
+                        close_log(log, session_log)
                 proc.stdout.close()
             code = exit_status(proc.wait())
             fired = watchdog.stop() if watchdog else False
@@ -1155,10 +1181,18 @@ class Loop:
             # (API blip, rate limit, timeout) must not turn into a dead daemon.
             session_log = ""
             if self.stream_log:
+                # A problem with the log never stops the loop: each step
+                # prints its error, and the session still runs.
                 log_dir = self.log_dir
-                os.makedirs(log_dir, exist_ok=True)
+                try:
+                    os.makedirs(log_dir, exist_ok=True)
+                except OSError as error:
+                    log_error(log_dir, error)
                 session_log = f"{log_dir}/{datetime.now():%Y%m%d-%H%M%S}.jsonl"
-                point_link(session_log, f"{log_dir}/current.jsonl")
+                try:
+                    point_link(session_log, f"{log_dir}/current.jsonl")
+                except OSError as error:
+                    log_error(f"{log_dir}/current.jsonl", error)
                 say(f"Stream log: {session_log} (tail -f {log_dir}/current.jsonl)")
                 # watch.py reads this first line for the engine, the model and
                 # the start time: codex exec names no model in its own JSON
@@ -1166,9 +1200,12 @@ class Loop:
                 # at all. json.dumps keeps the JSON valid whatever the values
                 # hold, and the session is APPENDED below, after this line.
                 started = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
-                Path(session_log).write_bytes(
-                    session_line(self.engine, self.model, started)
-                )
+                try:
+                    Path(session_log).write_bytes(
+                        session_line(self.engine, self.model, started)
+                    )
+                except OSError as error:
+                    log_error(session_log, error)
             session_exit = self.run_session(cmd, session_log)
 
             if session_exit == 124:
@@ -1250,8 +1287,21 @@ def open_log(path: str):
     try:
         return open(path, "ab")
     except OSError as error:
-        print(f"{path}: {error.strerror}", file=sys.stderr, flush=True)
+        log_error(path, error)
         return None
+
+
+def close_log(log, path: str) -> None:
+    """Close the session log. On a full disk the close fails again, because
+    the buffer still holds the bytes of a failed flush: print the error."""
+    try:
+        log.close()
+    except OSError as error:
+        log_error(path, error)
+
+
+def log_error(path: str, error: OSError) -> None:
+    print(f"{path}: {error.strerror or error}", file=sys.stderr, flush=True)
 
 
 def clean_environment() -> None:
