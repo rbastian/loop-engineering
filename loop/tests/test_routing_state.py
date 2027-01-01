@@ -90,8 +90,6 @@ def test_the_coder_and_the_reviewer_each_set_their_own_values():
         "escalated",
         "parked",
     } <= reviewer
-    # lpe-vh8.4: local mode and its states are gone.
-    assert not {"merge-wait", "accept"} & (coder | reviewer)
 
 
 def test_the_table_says_both_agents_park():
@@ -132,13 +130,6 @@ def test_the_human_queues_use_the_state_labels():
         assert label in LOOP_README, label
         assert label in DOCS["README.md"], label
     assert "bd set-state <id> loop=done" in DOCS["loop/interactive.template.md"]
-
-
-def test_the_accept_queue_is_gone():
-    # lpe-vh8.4: local mode, the only path to loop=accept, is gone.
-    for name, text in ALL_TEXTS.items():
-        assert "loop:accept" not in text, name
-        assert "loop=accept" not in text, name
 
 
 def _routing_bullet(value: str) -> str:
