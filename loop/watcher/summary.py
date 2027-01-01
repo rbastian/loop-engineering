@@ -126,11 +126,15 @@ def summarize(
         if kind in SESSION_KINDS:
             # run.sh's session line names the engine, the model and the start.
             # A log with no such line was written before run.sh had engines,
-            # and reads as Claude.
-            session.engine = event.get("engine") or "claude"
-            session.model = event.get("model") or ""
+            # and reads as Claude. A field that is not a string is missing.
+            engine, model, raw = (
+                value if isinstance(value, str) else None
+                for value in map(event.get, ("engine", "model", "started"))
+            )
+            session.engine = engine or "claude"
+            session.model = model or ""
             session.reporter = None
-            if raw := event.get("started"):
+            if raw:
                 try:
                     session.first = session.first or datetime.fromisoformat(raw)
                 except ValueError:

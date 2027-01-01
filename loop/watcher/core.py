@@ -61,8 +61,12 @@ def label(engine: str, model: str) -> str:
 
 
 def elapsed(first: datetime | None, end: datetime | None) -> str:
-    """From `first` to `end`, or ? when either is missing."""
-    if not (first and end):
+    """From `first` to `end`, or ? when either is missing.
+
+    A naive time beside an aware one, such as a session line with no zone
+    and events in UTC, has no difference to take, so it reads ? as well.
+    """
+    if not (first and end) or (first.tzinfo is None) != (end.tzinfo is None):
         return "?"
     seconds = max(int((end - first).total_seconds()), 0)
     return (
