@@ -73,16 +73,15 @@ def phase_line(session) -> str:
     )
 
 
-def stamp_of(event: dict, session) -> str | None:
+def stamp_of(raw: str | None, session) -> str | None:
     """The event's own clock where it has one, else ours — or none at all.
 
-    Assistant events carry an ISO `timestamp` and the session line a `started`;
-    system events mostly carry neither, and Codex events never do. Preferring
-    the event's makes --replay show when things actually happened rather than
-    when they were read back. Where the event has none, `Session.timeless`
-    says whether ours is worth printing in its place.
+    Assistant events carry an ISO timestamp; system events mostly carry none,
+    and Codex events never do. Preferring the event's makes --replay show when
+    things actually happened rather than when they were read back. Where the
+    event has none, `Session.timeless` says whether ours is worth printing in
+    its place.
     """
-    raw = event.get("timestamp") or event.get("started")
     if not raw:
         return None if session.timeless else time.strftime("%H:%M:%S")
     try:
@@ -276,7 +275,7 @@ class Renderer:
         tail = f"  \u00d7{repeats}" if repeats > 1 else ""
         # A line whose event carried no clock, on a replay that cannot supply
         # one, keeps the column and leaves it blank: HH:MM:SS is eight wide.
-        self.pinned.add(
+        self.add(
             f"{stamp or '':8}  {marker:9} {label:16} {detail}{tail}",
             style,
         )
@@ -317,9 +316,7 @@ class Renderer:
             return
         session.status_at = time.monotonic()
         self.flush_pending()
-        self.pinned.add(
-            f"       \u22ef {session.totals()} \u00b7 {phase_line(session)}"
-        )
+        self.add(f"       \u22ef {session.totals()} \u00b7 {phase_line(session)}")
 
     def show(self, session, events: list) -> None:
         for event in events:
@@ -327,7 +324,7 @@ class Renderer:
 
     def show_event(self, session, event: shared.Event) -> None:
         """Print one shared event with the line it has always had."""
-        stamp = stamp_of({"timestamp": event.stamp}, session)
+        stamp = stamp_of(event.stamp, session)
         if isinstance(event, shared.ToolCall):
             self.tool_line(
                 session, stamp, event.phase, event.label, event.detail, event.style
@@ -394,7 +391,7 @@ class Renderer:
             return
         session.warned = True
         self.flush_pending()
-        self.pinned.add(f"no reporter for engine {session.engine}")
+        self.add(f"no reporter for engine {session.engine}")
 
     def announce(self, session) -> None:
         """Paint the header as soon as the catch-up has something to put in it.

@@ -15,7 +15,7 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, ClassVar, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from watcher import pricing
 from watcher.classify import BeadPatterns, bead_in, bead_patterns
@@ -329,9 +329,6 @@ class Session:
         # Whether the log was said to have an engine with no reporter.
         self.warned = False
 
-    # The harness of each engine, for `label`.
-    HARNESS: ClassVar[dict[str, str]] = HARNESS
-
     @property
     def label(self) -> str:
         """Where the session runs, <harness>[@<provider>]/<model>."""
@@ -584,18 +581,6 @@ class Watcher:
             renderer.show(self.session, events)
             renderer.warn_no_reporter(self.session)
         return events
-
-    def track(self, event: dict, kind: str) -> None:
-        """Fold one event into the session without printing it.
-
-        A watcher that attaches partway through can replay the log through
-        this alone and reach the same header the printing path would have
-        produced.
-        """
-        if kind in SESSION_KINDS:
-            self._start_line(event)
-        elif self.has_reporter():
-            self._report(event)
 
     def flush(self, renderer: Any = None) -> list[Event]:
         """At the end of a log, take what the session's reporter still holds.

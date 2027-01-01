@@ -55,7 +55,7 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     bead_patterns,
     classify_command,
 )
-from watcher.core import NO_FIGURE_ENGINES, Watcher
+from watcher.core import NO_FIGURE_ENGINES, SESSION_KINDS, Watcher
 from watcher.pricing import EFFORT_SUFFIX, MODEL_SUFFIX  # noqa: F401
 from watcher.render import (  # noqa: F401  re-exported for the tests
     LABEL_COLUMN,
@@ -297,8 +297,14 @@ def flush_pending() -> None:
 
 
 def track(event: dict, kind: str) -> None:
-    """Fold one event into SESSION's totals (Watcher.track)."""
-    _WATCHER.track(event, kind)
+    """Fold one event into SESSION's totals without printing it.
+
+    Unlike `tally`, it hands run.sh's session line to no reporter.
+    """
+    if kind in SESSION_KINDS:
+        _WATCHER._start_line(event)
+    elif _WATCHER.has_reporter():
+        _WATCHER._report(event)
 
 
 def close(event: dict) -> None:
