@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 import run
-from _loop_toml import write_loop_toml
+from _loop_toml import write_gh, write_loop_toml
 from test_run_fw import FW_MODEL, setup_fw
-from test_run_watchdog import run_loop, setup_loop, write_exe
+from test_run_watchdog import run_loop, setup_loop
 from test_watch import watch
 
 TOKEN = "gho_secrettoken987"
@@ -24,15 +24,10 @@ API_KEY = "fw_secretkey654"
 
 def write_overlay(tmp_path: Path, primary: Path | None = None):
     """Write loop.toml and the prose overlay. Without PRIMARY, the primary is
-    a clean repository on main outside tmp_path's files."""
+    a folder outside tmp_path's files."""
     if primary is None:
         primary = tmp_path / "primary"
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
-        subprocess.run([*git, "init", "-q", "-b", "main", str(primary)], check=True)
-        subprocess.run(
-            [*git, "-C", str(primary), "commit", "-q", "--allow-empty", "-m", "x"],
-            check=True,
-        )
+        primary.mkdir()
     write_loop_toml(
         tmp_path / ".loop/loop.toml",
         {
@@ -41,7 +36,7 @@ def write_overlay(tmp_path: Path, primary: Path | None = None):
         },
     )
     (tmp_path / "project.md").write_text("# Project\n")
-    write_exe(tmp_path / "bin" / "gh", f"echo {TOKEN}\n")
+    write_gh(tmp_path / "bin", TOKEN)
 
 
 def run_as(tmp_path: Path, env: dict[str, str], agent: str = "Alice"):

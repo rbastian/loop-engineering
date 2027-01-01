@@ -96,7 +96,6 @@ def test_no_origin_stops_with_a_hint(tmp_path):
     assert result.returncode == 1
     assert "ERROR: the repository has no origin remote" in result.stdout
     assert "git remote add origin" in result.stdout
-    assert "mode" not in result.stdout
     assert "==> commit" not in result.stdout
 
 

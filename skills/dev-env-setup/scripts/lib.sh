@@ -147,8 +147,9 @@ load_loop_config() {
     eval "$values"
 }
 
-# The shell names of the values in loop.toml, as an extended regular
-# expression for a KEY=value line of an old .loop/project.md.
+# The shell names of the KEY=value lines of an old .loop/project.md, as an
+# extended regular expression. SHIP_MODE is not in loop.toml any more, but
+# update.sh still strips its old line.
 LOOP_KEYS_RE='CODER|REVIEWER|HUMAN|CODER_ENGINE|CODER_MODEL|REVIEWER_ENGINE|REVIEWER_MODEL|BEAD_PREFIX|SHIP_MODE|GITHUB_ACCOUNT|PRIMARY|CODER_WORKTREE|REVIEWER_WORKTREE'
 
 # Print one TOML table: the [TABLE] line, then KEY = "value" for each

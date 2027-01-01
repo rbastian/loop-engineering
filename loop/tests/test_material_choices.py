@@ -170,8 +170,8 @@ def test_the_reviewer_has_the_four_choice_rules_before_the_departure_rules():
 def test_the_departure_rules_name_routine_departures():
     departures = BLOCKING_RULES.split("**Departures from the design.**")[1]
     sound = [line for line in departures.splitlines() if "reason is sound" in line]
-    assert len(sound) == 1
-    assert all("routine" in line for line in sound)
+    (line,) = sound
+    assert "routine" in line
 
 
 # Criterion 5: ### Decisions in the pr pass comment only.

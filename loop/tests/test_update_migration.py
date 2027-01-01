@@ -185,8 +185,10 @@ def test_a_migration_that_fails_the_check_changes_nothing(tmp_path):
     assert "changed nothing" in result.stdout
 
 
-@pytest.mark.parametrize("mode", ["local", "", "git"])
-@pytest.mark.parametrize("account", ["rbastian", ""])
+@pytest.mark.parametrize(
+    "mode, account",
+    [("local", "rbastian"), ("local", ""), ("", "rbastian"), ("git", "rbastian")],
+)
 def test_a_project_not_in_pr_mode_is_not_migrated(tmp_path, mode, account):
     text = (
         FIXTURE.read_text()

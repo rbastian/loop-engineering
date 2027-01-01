@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import run
-from _loop_toml import write_exe, write_loop_toml, write_uv
+from _loop_toml import write_exe, write_gh, write_loop_toml, write_uv
 from test_bootstrap_interactive import run_bootstrap
 from test_update import (
     FILES,
@@ -133,11 +133,10 @@ def run_loop(tmp_path: Path, harness: Path) -> subprocess.CompletedProcess:
     """run.sh with one bead ready and a fake claude, stopped by the 2nd sleep."""
     bin_dir = tmp_path / "run-bin"
     write_uv(bin_dir)
+    write_gh(bin_dir)
     scripts = {
         "bd": 'case "$1" in ready) echo \'[{"id":"demo-1"}]\' ;; *) echo "[]" ;; esac\n',
         "claude": "echo session\n",
-        # run.sh pins ship.github_account with gh auth token.
-        "gh": "echo gho_stubtoken\n",
         "sleep": '[ "$1" = 30 ] || exec /bin/sleep "$@"\n'
         'n=$(( $(cat "$SLEEP_COUNT" 2>/dev/null || echo 0) + 1 ))\n'
         'echo "$n" >"$SLEEP_COUNT"\n'

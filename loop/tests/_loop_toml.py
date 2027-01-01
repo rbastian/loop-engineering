@@ -23,7 +23,7 @@ config = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(config)
 
 # A valid file. run.sh pins ship.github_account with gh, so a test of run.sh
-# puts a fake gh on PATH. Each value is "table.key": value. A value of None
+# puts a fake gh on PATH with write_gh. Each value is "table.key": value. A value of None
 # leaves the key out.
 DEFAULTS = {
     "project.primary": "/tmp/primary",
@@ -104,3 +104,10 @@ def write_uv(bin_dir: Path, other: str = "exit 1\n") -> Path:
     bin_dir.mkdir(parents=True, exist_ok=True)
     write_exe(bin_dir / "uv", uv_body(other))
     return bin_dir / "uv"
+
+
+def write_gh(bin_dir: Path, token: str = "gho_stubtoken") -> Path:
+    """A fake gh whose every call prints TOKEN, for run.sh's gh auth token."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    write_exe(bin_dir / "gh", f"echo {token}\n")
+    return bin_dir / "gh"

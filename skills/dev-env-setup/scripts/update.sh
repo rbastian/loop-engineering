@@ -135,8 +135,10 @@ elif grep -Eq "^($LOOP_KEYS_RE)=" "$CONF"; then
     echo "==> migrate the KEY=value lines of $INSTALL/project.md to $INSTALL/loop.toml"
     # loop.toml has no ship mode: pull requests are the only workflow. A
     # project in any other mode must not become a pr project in silence.
-    if grep -q "^SHIP_MODE=" "$CONF" && [ "$(key_value "$CONF" SHIP_MODE)" != pr ]; then
-        echo "ERROR: $INSTALL/project.md has SHIP_MODE=$(key_value "$CONF" SHIP_MODE), but the loop now runs only in pr mode. update.sh changed nothing."
+    # grep, not key_value: a SHIP_MODE= line with no value must fail too.
+    ship_line="$(grep -m1 '^SHIP_MODE=' "$CONF" || true)"
+    if [ -n "$ship_line" ] && [ "$ship_line" != SHIP_MODE=pr ]; then
+        echo "ERROR: $INSTALL/project.md has $ship_line, but the loop now runs only in pr mode. update.sh changed nothing."
         echo "Set up a GitHub remote, set SHIP_MODE=pr and GITHUB_ACCOUNT in $INSTALL/project.md, then run update.sh again."
         exit 1
     fi
@@ -185,7 +187,8 @@ if ! clone_clean "$LOOP_HOME"; then
     git -C "$LOOP_HOME" status --short -- loop/ | sed 's/^/  /'
 fi
 
-# The names fill the interactive section, so loop.toml must be valid. A migration checked it already.
+# The names fill the interactive section, so loop.toml must be valid. A
+# migration checked it already.
 if [ -z "$MIGRATED" ] && ! CONFIG_ERRORS="$(config_py --file "$TOML" check 2>&1)"; then
     fail "$INSTALL/loop.toml is not valid. Fix it, then run update.sh again:"
     echo "$CONFIG_ERRORS"

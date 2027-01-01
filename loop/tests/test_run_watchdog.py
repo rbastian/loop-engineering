@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from _loop_toml import install_run_sh, write_uv
+from _loop_toml import install_run_sh, write_gh, write_uv
 
 
 def write_exe(path: Path, body: str) -> None:
@@ -40,8 +40,7 @@ def setup_loop(tmp_path: Path, claude_body: str) -> dict[str, str]:
     bin_dir.mkdir()
     install_run_sh(tmp_path / ".loop")
     write_uv(bin_dir)
-    # run.sh pins ship.github_account with gh auth token.
-    write_exe(bin_dir / "gh", "echo gho_stubtoken\n")
+    write_gh(bin_dir)
     write_exe(
         bin_dir / "bd",
         'case "$*" in\n'
