@@ -155,7 +155,7 @@ if [ -z "$TERMINAL" ]; then
     exit 0
 fi
 
-# The adapters fail with this when the terminal manager returns no pane ID.
+# The adapter fails with this when the terminal manager returns no pane ID.
 # Usage: need_pane_id PANE WHAT
 need_pane_id() {
     [ -n "$1" ] || { echo "ERROR: $TERMINAL returned no pane ID for $2" >&2; return 1; }

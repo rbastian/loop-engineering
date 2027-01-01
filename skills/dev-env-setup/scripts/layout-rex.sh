@@ -17,7 +17,7 @@
 # returns no pane ID.
 # Every call selects the session of the caller through REX_BLOCK, and reads
 # the IDs from --json output. rex split --ratio is the percentage of the new
-# block, and rex split --split=above places it directly, so Rex needs no swap.
+# block, and rex split --split=above places it directly.
 
 CALLER_PANE="$REX_BLOCK"
 

@@ -78,6 +78,7 @@ def test_bootstrap_keeps_an_existing_stamp(tmp_path):
 
 # Case 8: layout.sh prints the drift line.
 
+
 def run_layout(tmp_path: Path, project: Path) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "layout-bin"
     write_uv(bin_dir)
