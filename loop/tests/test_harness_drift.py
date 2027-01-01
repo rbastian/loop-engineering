@@ -288,7 +288,6 @@ def test_no_script_holds_a_literal_list_of_harness_files():
         # or a list.
         literal = r'^\s*(FILES|HARNESS_PATHS)\s*=\s*("[^$"]*"|\[[^\]]*\])\s*$'
         assert not re.search(literal, text, re.MULTILINE), script
-        assert "notify.py reply.py" not in text, script
         assert "watch.py prices.json" not in text, script
 
 

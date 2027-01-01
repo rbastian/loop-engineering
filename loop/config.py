@@ -15,8 +15,8 @@ error with its key path, and exits 1 if the file is not valid.
   config.py [--file PATH] export       print KEY='value' lines for bash eval
   config.py [--file PATH] roles        print the Roles and paths prompt block
 
-By default it reads loop.toml in its own directory. notify.py and reply.py
-call load(), which returns the values with defaults applied, or raises
+By default it reads loop.toml in its own directory. Python callers use
+load(), which returns the values with defaults applied, or raises
 ConfigError with the list of error lines.
 """
 

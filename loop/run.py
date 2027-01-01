@@ -51,13 +51,6 @@ run.py checks the file and stops with the error of each key path when it is
 not valid. Every prompt ends with the Roles and paths block that config.py
 roles prints, under the overlay.
 
-Telegram (see notify.py beside this script): run.py takes a snapshot of the
-bead states before each session and reports the changes after it. It also
-sends one message when a session times out, when 3 sessions in a row fail,
-and when the loop stops. notify.py runs under direnv exec in the primary
-checkout when direnv is on PATH, so that .envrc supplies TELEGRAM_BOT_TOKEN
-and TELEGRAM_CHAT_ID. The TELEGRAM_ variables never reach the agent.
-
 GitHub account (pr mode only, when loop.toml says ship.mode = "pr"):
   ship.github_account in loop.toml names the account that the agents use.
   At start, run.py gets that account's token with gh auth token --user and
@@ -78,9 +71,7 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
-import traceback
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -88,13 +79,13 @@ from typing import NoReturn
 
 import config
 
-# watch.py, notify.py and config.py sit beside this script, in the primary
+# watch.py and config.py sit beside this script, in the primary
 # checkout's .loop/ folder. run.sh passes the path that it found, so the
 # messages name the folder as run.sh did.
 HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Exit on Ctrl-C during startup and pauses as well as during an agent session.
-# TERM and HUP exit with their own codes, so that the stop message gives them.
+# TERM and HUP exit with their own codes.
 EXIT_CODES = {signal.SIGINT: 130, signal.SIGTERM: 143, signal.SIGHUP: 129}
 
 # A scheduled wakeup keeps claude -p alive after its final result.
@@ -532,15 +523,10 @@ class Watchdog:
 
 class Loop:
     """The state of one loop: the values from loop.toml and the startup
-    checks, and the counters between sessions."""
+    checks."""
 
     def __init__(self, argv: list[str]) -> None:
         self.argv = argv
-        self.notify_tmp = ""
-        self.snapshot = ""
-        self.notify_on = False
-        self.telegram_env: list[str] = []
-        self.started = False
 
     # --- startup ----------------------------------------------------------
 
@@ -691,35 +677,7 @@ class Loop:
         self.role = self.agent_role()
         self.label = harness_label(self.engine, self.model)
 
-        # Telegram. The TELEGRAM_ variables leave the environment here, so
-        # that no session sees them, and only notify() passes them on.
-        # envrc_dir is the parent of the harness folder, where .envrc lives.
-        self.envrc_dir = os.path.dirname(HARNESS_DIR)
-        for name in list(env):
-            if name.startswith("TELEGRAM_"):
-                self.telegram_env.append(f"{name}={env.pop(name)}")
-
-        self.notify_on = (
-            self.notify_run(
-                ["check"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
-            == 0
-        )
-
         self.print_startup_block()
-        self.started = True
-
-        # The snapshot of the bead states before a session: in the session
-        # log folder, or in a temporary file that the stop removes.
-        if self.notify_on and self.stream_log:
-            self.snapshot = f"{self.log_dir}/notify-snapshot.json"
-            os.makedirs(os.path.dirname(self.snapshot) or ".", exist_ok=True)
-        elif self.notify_on:
-            fd, self.notify_tmp = tempfile.mkstemp(
-                prefix="loop-notify.", dir=env.get("TMPDIR") or "/tmp"
-            )
-            os.close(fd)
-            self.snapshot = self.notify_tmp
 
     # In pr mode the agents act as one GitHub account: ship.github_account in
     # loop.toml. The account that gh has active when the loop starts must not
@@ -845,42 +803,7 @@ class Loop:
         ]
         say(f"=== {self.agent} ({self.role}) ===")
         say(*(f"{name:<9}{value}" for name, value in rows))
-        say("notifications on" if self.notify_on else "notifications off")
         say("")
-
-    # --- notify -----------------------------------------------------------
-
-    # Runs notify.py with the TELEGRAM_ variables, through direnv when it is
-    # on PATH.
-    def notify_run(self, args: list[str], **kw) -> int:
-        cmd = ["uv", "run", "--quiet", os.path.join(HARNESS_DIR, "notify.py"), *args]
-        if command_v("direnv"):
-            cmd = ["direnv", "exec", self.envrc_dir, *cmd]
-        return run(
-            ["env", "DIRENV_LOG_FORMAT=", *self.telegram_env, *cmd],
-            stdin=subprocess.DEVNULL,
-            **kw,
-        )
-
-    # A notify call never stops the loop and never changes an exit code.
-    def notify(self, *args: str) -> None:
-        if self.notify_on:
-            self.notify_run(list(args))
-
-    # One message when the loop stops, from Ctrl-C or an error. A hard kill
-    # sends nothing.
-    def on_exit(self, code: int) -> int:
-        try:
-            self.notify("send", f"{self.agent} loop stopped (exit {code})")
-        except LoopExit as stop:
-            code = stop.code
-        finally:
-            if self.notify_tmp:
-                try:
-                    os.remove(self.notify_tmp)
-                except OSError:
-                    pass
-        return code
 
     # --- beads ------------------------------------------------------------
 
@@ -1111,8 +1034,6 @@ class Loop:
         return prompt + "\n\n" + self.roles_block
 
     def loop(self) -> None:
-        # Sessions in a row that exited non-zero, not counting timeouts.
-        failed_sessions = 0
         # The busy reason printed last, so a wait prints its reason once, not
         # every 30s.
         last_busy = None
@@ -1171,8 +1092,6 @@ class Loop:
             # for a session whose log names no bead (see record_cost).
             held = self.in_progress_ids()
 
-            self.notify("snapshot", self.snapshot)
-
             say(
                 "",
                 f"=== {now()} === {agent} ({self.role}) on {self.label}: session starts ===",
@@ -1212,22 +1131,6 @@ class Loop:
                 say(f"{self.engine} exited with {session_exit}")
             if session_log:
                 self.record_cost(session_log, held)
-            self.notify("report", self.snapshot, "--agent", agent)
-            if session_exit == 124:
-                held_text = " ".join(held) or "no bead"
-                self.notify(
-                    "send",
-                    f"{agent} session timed out after {self.session_timeout} on {held_text}",
-                )
-            elif session_exit == 0:
-                failed_sessions = 0
-            else:
-                failed_sessions += 1
-                if failed_sessions == 3:
-                    self.notify(
-                        "send",
-                        f"{agent}: 3 sessions in a row failed, last exit {session_exit}",
-                    )
             say(f"=== {now()} === Session ended ===", "")
 
             pause(30)
@@ -1331,12 +1234,6 @@ def main(argv: list[str]) -> int:
         code = stop.code
     except SystemExit as stop:
         code = stop.code if isinstance(stop.code, int) else 1
-    except Exception:  # noqa: BLE001 - any crash still sends the stop message
-        traceback.print_exc()
-        code = 1
-    if loop.started:
-        # Signals during the stop message: the first one sets the exit code.
-        code = loop.on_exit(code)
     return code
 
 

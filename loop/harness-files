@@ -6,8 +6,6 @@
 run.sh
 run.py
 watch.py
-notify.py
-reply.py
 prices.json
 metrics.py
 CODER.md

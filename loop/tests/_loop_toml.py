@@ -78,7 +78,7 @@ def install_run_sh(harness: Path, values: dict[str, str | None] | None = None) -
 def uv_body(other: str = "exit 1\n") -> str:
     """The body of a fake uv. OTHER runs every script but config.py and
     run.py, with the script and its arguments in $@. By default every other
-    script fails, so that notify.py check turns the notifications off.
+    script fails.
 
     For run.py, the fake sets VIRTUAL_ENV, UV and UV_RUN_RECURSION_DEPTH and
     puts $VIRTUAL_ENV/bin first on PATH, as the real uv run does."""

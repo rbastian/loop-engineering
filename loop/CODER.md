@@ -317,7 +317,7 @@ Your session's work is done at the handoff. The bead itself CLOSES only when its
     bd update <id> --status=open
     ```
 
-  Then write the proposal and park the bead. The proposal must be the last note, because `notify.py` sends only the newest note to `$HUMAN`:
+  Then write the proposal and park the bead. The proposal must be the last note, so `$HUMAN` sees it first:
   ```bash
   bd note <id> "Spec change proposed: <change> because <evidence>"
   bd set-state <id> loop=parked --reason "Spec change proposed"
