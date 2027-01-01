@@ -50,9 +50,7 @@ def test_the_table_has_every_state_of_the_design():
         "reviewing",
         "returned",
         "rebase",
-        "merge-wait",
         "merge",
-        "accept",
         "escalated",
         "parked",
         "blocked",
@@ -75,7 +73,7 @@ def test_every_table_value_is_set_somewhere():
 def test_the_coder_and_the_reviewer_each_set_their_own_values():
     coder = set(SET_LOOP.findall(CODER))
     reviewer = set(SET_LOOP.findall(REVIEWER))
-    # done and accept: the one recovery exception, a branch already merged.
+    # done: the one recovery exception, a branch already merged.
     assert {
         "coding",
         "review",
@@ -83,15 +81,12 @@ def test_the_coder_and_the_reviewer_each_set_their_own_values():
         "parked",
         "blocked",
         "done",
-        "accept",
     } <= coder
     assert {
         "reviewing",
         "returned",
         "rebase",
-        "merge-wait",
         "merge",
-        "accept",
         "escalated",
         "parked",
     } <= reviewer
@@ -131,22 +126,10 @@ def test_the_old_queue_labels_are_gone():
 
 
 def test_the_human_queues_use_the_state_labels():
-    for label in ("loop:merge", "loop:accept", "loop:escalated", "loop:parked"):
+    for label in ("loop:merge", "loop:escalated", "loop:parked"):
         assert label in LOOP_README, label
         assert label in DOCS["README.md"], label
     assert "bd set-state <id> loop=done" in DOCS["loop/interactive.template.md"]
-
-
-def test_the_accept_queue_lists_closed_beads():
-    # The reviewer closes the bead before it sets loop=accept, and bd list
-    # hides closed beads, so the queue command must ask for them.
-    seen = 0
-    for name, text in ALL_TEXTS.items():
-        for line in text.splitlines():
-            if re.search(r"bd list[^`\n]*loop:accept", line):
-                seen += 1
-                assert re.search(r"--status[= ]closed|--all", line), (name, line)
-    assert seen >= 2
 
 
 def _routing_bullet(value: str) -> str:

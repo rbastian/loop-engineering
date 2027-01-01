@@ -6,7 +6,7 @@
 """Read and check .loop/loop.toml, the local configuration of the loop.
 
 loop.toml holds the facts that differ between machines: the paths, the agent
-names, the engines and models, and the ship mode. This script is the one
+names, the engines and models, and the GitHub account. This script is the one
 reader of the file. Every subcommand checks the whole file first, prints every
 error with its key path, and exits 1 if the file is not valid.
 
@@ -36,13 +36,12 @@ ROLE = {"name": REQUIRED, "engine": "claude", "model": "", "worktree": REQUIRED}
 # table -> key -> default (REQUIRED for a required key).
 SCHEMA = {
     "project": {"primary": REQUIRED, "bead_prefix": REQUIRED, "human": REQUIRED},
-    "ship": {"mode": REQUIRED, "github_account": ""},
+    "ship": {"github_account": REQUIRED},
     "coder": ROLE,
     "reviewer": ROLE,
 }
 
 ALLOWED = {
-    "ship.mode": ("pr", "local"),
     "coder.engine": ("claude", "codex", "fw", "agy", "freehand"),
     "reviewer.engine": ("claude", "codex", "fw", "agy", "freehand"),
 }
@@ -56,14 +55,19 @@ DIFFERENT_PATHS = (
     ("reviewer.worktree", "coder.worktree"),
 )
 
-NAMES = ("project.bead_prefix", "project.human", "coder.name", "reviewer.name")
+NAMES = (
+    "project.bead_prefix",
+    "project.human",
+    "ship.github_account",
+    "coder.name",
+    "reviewer.name",
+)
 
 # The shell names that export and roles print, in order, with their key paths.
 SHELL_NAMES = {
     "PRIMARY": "project.primary",
     "BEAD_PREFIX": "project.bead_prefix",
     "HUMAN": "project.human",
-    "SHIP_MODE": "ship.mode",
     "GITHUB_ACCOUNT": "ship.github_account",
     "CODER": "coder.name",
     "CODER_ENGINE": "coder.engine",
@@ -135,15 +139,6 @@ def _validate(data: dict) -> tuple[dict, list[str]]:
         engine = values[role].get("engine")
         if engine in ("fw", "freehand") and values[role].get("model") == "":
             errors.append(f"{role}.model: must be set when engine is {engine}")
-
-    mode = values["ship"].get("mode")
-    account = values["ship"].get("github_account")
-    if mode == "pr" and account == "":
-        errors.append("ship.github_account: must be set in pr mode")
-    elif mode == "local" and account:
-        errors.append(
-            f"ship.github_account: must be empty in local mode (got: {account})"
-        )
 
     coder, reviewer = values["coder"].get("name"), values["reviewer"].get("name")
     if coder is not None and coder == reviewer:

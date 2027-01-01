@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 import run
 from _layout_helpers import FAKE_LSOF, FAKE_PS
-from _loop_toml import RUN_SH, write_loop_toml
+from _loop_toml import RUN_SH
 from test_harness_drift import LIB_SH, lib_sh, loop_project
 from test_run_watchdog import (
     alive,
@@ -74,15 +74,9 @@ def env_of(path: Path) -> dict[str, str]:
     return dict(p.decode().split("=", 1) for p in pairs)
 
 
-@pytest.mark.parametrize("ship", ["local", "pr"])
-def test_the_agent_gets_the_environment_of_run_sh(tmp_path, ship):
+def test_the_agent_gets_the_environment_of_run_sh(tmp_path):
     env = setup_loop(tmp_path, 'env -0 >"$WORK/agent.env"\n')
-    if ship == "pr":
-        write_loop_toml(
-            tmp_path / ".loop/loop.toml",
-            {"ship.mode": "pr", "ship.github_account": "rbastian"},
-        )
-        write_exe(tmp_path / "bin/gh", "echo gho_token42\n")
+    write_exe(tmp_path / "bin/gh", "echo gho_token42\n")
     env.update(
         {
             "MY_SETTING": "kept as it is",
@@ -95,9 +89,7 @@ def test_the_agent_gets_the_environment_of_run_sh(tmp_path, ship):
     assert "claude exited with 0" in result.stdout, result.stdout + result.stderr
     got = env_of(tmp_path / "agent.env")
     expected = dict(env)
-    expected.update(LOOP_ENGINE="claude", BEADS_ACTOR="Ralph")
-    if ship == "pr":
-        expected["GH_TOKEN"] = "gho_token42"
+    expected.update(LOOP_ENGINE="claude", BEADS_ACTOR="Ralph", GH_TOKEN="gho_token42")
     drop = MAY_DIFFER.__contains__
     assert {k: v for k, v in got.items() if not drop(k)} == expected
     for name in ("VIRTUAL_ENV", "UV", "UV_RUN_RECURSION_DEPTH"):

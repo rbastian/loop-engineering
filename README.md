@@ -29,12 +29,12 @@ Small beads reduce reliance on conversation history. The runner does not enforce
 
 ## The workflow
 
-The human owns the specification, initial assignment and escalations. In the default `pr` mode, the human also owns the merge. Only material choices reach the human: a change that the bead does not ask for to behavior that a user sees, a public interface or stored format, the dependencies, the loop's states and note markers, or security, spending or access. The agents settle every other choice and record it, and when a bead leaves a material choice open, the coder parks it with a "Spec change proposed:" note for the human to approve or reject.
+The human owns the specification, initial assignment, escalations and the merge. Only material choices reach the human: a change that the bead does not ask for to behavior that a user sees, a public interface or stored format, the dependencies, the loop's states and note markers, or security, spending or access. The agents settle every other choice and record it, and when a bead leaves a material choice open, the coder parks it with a "Spec change proposed:" note for the human to approve or reject.
 
 | Role | Runs on | Responsibility |
 | --- | --- | --- |
 | Human + interactive agent | An interactive Claude Code or Codex session | Break the specification into beads, resolve open questions and approve the task graph. |
-| Coder (Ralph by default) | Headless `claude`, `codex`, `fw`, `agy` or `freehand` | Implement one bead test-first, run the Phase 2 cleanup pass (`/simplify` on Claude Code) and the project checks, open or update its PR in `pr` mode, and hand it to the reviewer. |
+| Coder (Ralph by default) | Headless `claude`, `codex`, `fw`, `agy` or `freehand` | Implement one bead test-first, run the Phase 2 cleanup pass (`/simplify` on Claude Code) and the project checks, open or update its PR, and hand it to the reviewer. |
 | Reviewer (Alice by default) | Headless `claude`, `codex`, `fw`, `agy` or `freehand` | Check each acceptance criterion, review the code and rerun the checks. Pass, return or escalate the bead. |
 | Human | You | Assign specified work, handle reviewed PRs and settle escalations. |
 
@@ -47,11 +47,11 @@ flowchart TD
     R -->|Second failed review| E["Human resolves escalation"]
 ```
 
-The diagram shows the default `pr` mode. In `local` mode, the reviewer merges passing work and the human accepts it afterward.
+The diagram shows the pull request workflow, the only workflow.
 
 Each agent has its own Git worktree: a separate checkout sharing the repository's Git history. Both loops use the same `run.sh`, with different names and role prompts. The assignee determines who picks up a bead. The [`loop` and `round` states](loop/README.md#routing-state) track where it is in the workflow, and notes record decisions and evidence.
 
-The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage. Before the review, the coder explains each deliberate departure from the design in a "Departure:" note. A "Note for <reviewer>:" note is for a risk or a criterion that was hard to check. If the departure is routine and the reviewer finds the reason sound, it does not cost a bounce: in `pr` mode the review passes and names it first, and in `local` mode the bead goes to the human for a decision instead of a merge.
+The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage. Before the review, the coder explains each deliberate departure from the design in a "Departure:" note. A "Note for <reviewer>:" note is for a risk or a criterion that was hard to check. If the departure is routine and the reviewer finds the reason sound, it does not cost a bounce: the review passes and names it first.
 
 See the [operating guide](loop/README.md#rules-of-engagement) and [reviewer prompt](loop/REVIEWER.md) for the full review protocol.
 
@@ -75,7 +75,7 @@ Additional tools depend on your setup:
 
 | Tool | When needed |
 | --- | --- |
-| [GitHub CLI](https://cli.github.com/) (`gh`), authenticated, and a GitHub `origin` remote | `pr` mode. `gh` must be logged in to the account in `GITHUB_ACCOUNT`, which must be able to open PRs. |
+| [GitHub CLI](https://cli.github.com/) (`gh`), authenticated, and a GitHub `origin` remote | Always. `gh` must be logged in to the account in `GITHUB_ACCOUNT`, which must be able to open PRs. |
 | [Codex](https://github.com/openai/codex), authenticated | A Codex reviewer. Before its first headless run, open Codex in the primary checkout, trust the project and approve its hooks. |
 | `fw` launcher on `PATH`, with Fireworks configured | Either role when using a Fireworks model. Set an explicit model for each role using `fw`. |
 | `freehand` on `PATH` (`uv tool install freehand-ai`), signed in to the model's provider | Either role when using Freehand. Set an explicit model for each role using `freehand`. |
@@ -106,9 +106,9 @@ In an interactive Claude Code session in your target project, inside Rex, run:
 /dev-env-setup
 ```
 
-The skill asks for the bead prefix, ship mode, human assignee, agent names and each role's engine. In `pr` mode it also asks for the GitHub account. Each role using `fw` needs a model. It configures Git, uv and Beads, installs the harness as `.loop/`, installs the review-bead skill and its cold-reader agent in `.claude/`, creates the agent worktrees and starts the loops and watchers. The loops wait until you assign work.
+The skill asks for the bead prefix, human assignee, GitHub account, agent names and each role's engine. Each role using `fw` needs a model. It configures Git, uv and Beads, installs the harness as `.loop/`, installs the review-bead skill and its cold-reader agent in `.claude/`, creates the agent worktrees and starts the loops and watchers. The loops wait until you assign work.
 
-**Before running setup:** bootstrap adds Python development dependencies. It runs formatting and lint fixes for new projects and runs the check-only gate for existing projects. The worktree script stages and commits all current changes; in `pr` mode, it also pushes `main` to `origin`. Run it only with changes you intend to include.
+**Before running setup:** bootstrap adds Python development dependencies. It runs formatting and lint fixes for new projects and runs the check-only gate for existing projects. The worktree script stages and commits all current changes, then pushes `main` to `origin`. Run it only with changes you intend to include.
 
 For manual installation, see [Install in a project](loop/README.md#install-in-a-project).
 
@@ -146,7 +146,7 @@ Use your configured coder name if you changed the default. Repeat the spec ritua
 
 ### 5. Review and merge
 
-In `pr` mode, each bead in the merge queue has a reviewed PR waiting for you. List the queue:
+Each bead in the merge queue has a reviewed PR waiting for you. List the queue:
 
 ```bash
 bd list --label loop:merge
@@ -163,25 +163,19 @@ bd set-state <id> loop=done
 
 The reviewer posts a PR comment rather than a GitHub approval. The agents act as the account in `GITHUB_ACCOUNT`, usually the human's own account, and an account cannot approve its own PR.
 
-## Ship modes and human queues
+## Human queues
 
-Set the mode in `.loop/loop.toml`.
+After a review passes, the reviewer hands the PR to the human for approval and merge. The human closes the bead after merging. That queue is `loop:merge`.
 
-| Mode | After review passes | Human queue |
-| --- | --- | --- |
-| `pr` (default) | The reviewer hands the PR to the human for approval and merge. The human closes the bead after merging. Use this for shared repositories. | `loop:merge` |
-| `local` | The reviewer merges into `main` in the primary checkout, closes the bead and assigns it to the human for acceptance. Intended for single-user repositories; no remote is required. | `loop:accept` |
-
-In either mode, a second failed review sets `loop=escalated` and assigns the unmerged bead to the human. A bead that the coder cannot continue, for example after a gate fails twice, gets `loop=parked` and goes to the human too. The reviewer parks a bead the same way when its default review method cannot run. List each queue with `bd list --label <queue>`. The `loop:accept` beads are already closed, so that queue also needs `--status=closed`:
+A second failed review sets `loop=escalated` and assigns the unmerged bead to the human. A bead that the coder cannot continue, for example after a gate fails twice, gets `loop=parked` and goes to the human too. The reviewer parks a bead the same way when its default review method cannot run. List each queue with `bd list --label <queue>`:
 
 ```bash
-bd list --label loop:merge       # pr mode: reviewed PRs to approve and merge
-bd list --label loop:accept --status=closed   # local mode: merged work to accept with bd set-state <id> loop=done
+bd list --label loop:merge       # reviewed PRs to approve and merge
 bd list --label loop:escalated   # review failed twice: decide, add a note, assign back to the coder or the reviewer
 bd list --label loop:parked      # an agent is stuck: fix the cause, add a note, assign back to the agent that parked it
 ```
 
-In `local` mode, the reviewer waits for the primary checkout to be on `main` with no modified or staged tracked files before merging. See [Rules of engagement](loop/README.md#rules-of-engagement) for queue handling and merge preconditions.
+See [Rules of engagement](loop/README.md#rules-of-engagement) for queue handling.
 
 ## What's in this repository
 
@@ -191,7 +185,7 @@ In `local` mode, the reviewer waits for the primary checkout to be on `main` wit
 | [`skills/dev-env-setup/`](skills/dev-env-setup/) | Claude Code setup skill and scripts that install the harness into a target project. |
 | [`.loop/`](.loop/) | This repository's installed harness. The repository runs its own loop; reusable harness changes belong in `loop/` or `skills/`. |
 
-An installed project's `.loop/project.md` holds the prose that the team shares: the stack, the meaning of each role and the **gate**, the required validation command. The default gate checks Ruff formatting, Ruff lint and pytest. Its local `.loop/loop.toml` holds the values: the agent names, the paths, the ship mode, the engines and the models. `loop/config.py` checks the file, and every script stops on an error before any loop starts. The runner appends the prose and a "Roles and paths" block with the values to each role prompt at the start of every session. `update.sh` migrates the `KEY=value` lines of an older `project.md` into `loop.toml`. See [Configuration](loop/README.md#configuration).
+An installed project's `.loop/project.md` holds the prose that the team shares: the stack, the meaning of each role and the **gate**, the required validation command. The default gate checks Ruff formatting, Ruff lint and pytest. Its local `.loop/loop.toml` holds the values: the agent names, the paths, the GitHub account, the engines and the models. `loop/config.py` checks the file, and every script stops on an error before any loop starts. The runner appends the prose and a "Roles and paths" block with the values to each role prompt at the start of every session. `update.sh` migrates the `KEY=value` lines of an older `project.md` into `loop.toml`. See [Configuration](loop/README.md#configuration).
 
 Set each role's engine and model under `[coder]` and `[reviewer]` in `.loop/loop.toml` for `layout.sh` launches. When starting a loop manually, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`).
 
@@ -210,7 +204,7 @@ The [operating guide](loop/README.md) covers:
 
 Headless sessions bypass permission prompts: Claude Code and Antigravity (`agy`) use `--dangerously-skip-permissions`, and Codex uses `--dangerously-bypass-approvals-and-sandbox`. Freehand has no sandbox and asks for no permission. Each agent needs its own worktree and narrowly scoped credentials.
 
-In `pr` mode, the human controls every merge. In `local` mode, the reviewer and gate are the checks before code reaches `main`. Use that mode only where you accept automated merges.
+The human controls every merge.
 
 ## Contributing
 

@@ -2,7 +2,7 @@
 
 This section gives the facts about this project. The prompt above refers to it as "the Project section". The prompt also uses names that this section defines, for example "the gate", `$PRIMARY` and `$CODER`.
 
-The values of the names, the paths and the ship mode are in `.loop/loop.toml` on each machine, not in this file. `run.sh` adds them at the end of this section, in the "Roles and paths" block.
+The values of the names, the paths and the GitHub account are in `.loop/loop.toml` on each machine, not in this file. `run.sh` adds them at the end of this section, in the "Roles and paths" block.
 
 ## What the project is
 
@@ -12,19 +12,17 @@ The values of the names, the paths and the ship mode are in `.loop/loop.toml` on
 
 ## Roles
 
-`$CODER` is the agent that implements beads. `$REVIEWER` is the agent that reviews them. Each name is the bead assignee that the agent's loop polls for. `$HUMAN` is the bd assignee for the human's queues: merge approval, acceptance and escalation. `BEAD_PREFIX` is the prefix of every bead ID in this project, and the watchers match bead IDs with it.
+`$CODER` is the agent that implements beads. `$REVIEWER` is the agent that reviews them. Each name is the bead assignee that the agent's loop polls for. `$HUMAN` is the bd assignee for the human's queues: merge approval and escalation. `BEAD_PREFIX` is the prefix of every bead ID in this project, and the watchers match bead IDs with it.
 
 `CODER_ENGINE` is the CLI that the coder's loop runs on: `claude`, `codex`, `fw`, `agy` or `freehand`. `CODER_MODEL` is the coder's model for its engine. `REVIEWER_ENGINE` is the CLI that the reviewer's loop runs on: `claude`, `codex`, `fw`, `agy` or `freehand`. `REVIEWER_MODEL` is the reviewer's model for its engine. `fw` is a launcher that runs Claude Code on a Fireworks model, `agy` is the Antigravity CLI, and `freehand` is the Freehand harness. An empty model gives the default of the engine: `claude-opus-5-5` for the coder on `claude`, `claude-sonnet-5-5` for the reviewer on `claude`, and the CLI's default model on `codex` and `agy`. `fw` has no default, so an agent on `fw` must have a model, for example `deepseek-flash-latest[1m]`. `freehand` also has no default model. On `freehand`, the model picks the provider: `claude-*` for Anthropic, `gpt-*` for OpenAI and `gemini-*` for Google, for example `claude-opus-5-5`.
 
-## Ship mode
+## GitHub and pull requests
 
-`SHIP_MODE` is `pr` or `local`. `pr` is the default. `$CODER` pushes each branch to `origin` and opens a pull request against `main`. `$REVIEWER` reviews the branch and comments on the pull request. `$HUMAN` approves and merges it. `$BASE` is `origin/main`.
+`$CODER` pushes each branch to `origin` and opens a pull request against `main`. `$REVIEWER` reviews the branch and comments on the pull request. `$HUMAN` approves and merges it. `$BASE` is `origin/main`.
 
-`local` is only for a repository with one user and no shared remote. `$REVIEWER` merges the branch into `main` in the primary checkout, and no pull request exists. `$BASE` is `main`.
+`GITHUB_ACCOUNT` is the GitHub account that `$CODER` and `$REVIEWER` use, for every `gh` command and every push. It is usually `$HUMAN`'s own account. The agents do not use separate bot accounts. `run.sh` pins this account at start: it exports the account's token as `GH_TOKEN`, and it checks that an SSH push uses the same account.
 
-`GITHUB_ACCOUNT` is the GitHub account that `$CODER` and `$REVIEWER` use in `pr` mode, for every `gh` command and every push. It is usually `$HUMAN`'s own account. The agents do not use separate bot accounts. `run.sh` pins this account at start: it exports the account's token as `GH_TOKEN`, and it checks that an SSH push uses the same account. In `local` mode the field is empty.
-
-### Remote actions in `pr` mode
+### Remote actions
 
 This list is the only place that says what each role can do on the GitHub remote. An action that is not on the list is not allowed.
 

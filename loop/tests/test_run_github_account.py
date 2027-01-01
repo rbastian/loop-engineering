@@ -24,7 +24,6 @@ def write_exe(path: Path, body: str) -> None:
 def run_loop(
     tmp_path: Path,
     *,
-    ship_mode: str = "pr",
     account: str = "rbastian",
     origin: str | None = "git@github-personal:rbastian/repo.git",
     gh_ok: bool = True,
@@ -79,9 +78,7 @@ def run_loop(
     )
 
     prompt_dir = repo / ".loop"
-    run_sh = install_run_sh(
-        prompt_dir, {"ship.mode": ship_mode, "ship.github_account": account}
-    )
+    run_sh = install_run_sh(prompt_dir, {"ship.github_account": account})
     (prompt_dir / "CODER.md").write_text("code\n")
     (prompt_dir / "project.md").write_text("# Project\n")
 
@@ -108,11 +105,11 @@ def output(result: subprocess.CompletedProcess) -> str:
     return result.stdout + result.stderr
 
 
-def test_pr_mode_without_an_account_stops_and_names_the_key(tmp_path):
+def test_no_account_stops_and_names_the_key(tmp_path):
     result, token, calls = run_loop(tmp_path, account="")
     assert result.returncode == 1
     assert STARTED not in result.stdout
-    assert "loop.toml: ship.github_account: must be set in pr mode" in output(result)
+    assert "loop.toml: ship.github_account: must not be empty" in output(result)
     assert token == ""
     assert calls == []
 
@@ -168,10 +165,3 @@ def test_https_origin_skips_ssh_and_starts_with_the_token(tmp_path):
     assert STARTED in result.stdout
     assert token == TOKEN
     assert not [c for c in calls if c.startswith("ssh ")]
-
-
-def test_local_mode_calls_neither_gh_nor_ssh(tmp_path):
-    result, token, calls = run_loop(tmp_path, ship_mode="local", account="")
-    assert STARTED in result.stdout
-    assert calls == []
-    assert token == "unset"

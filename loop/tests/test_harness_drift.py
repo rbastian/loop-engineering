@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import run
-from _loop_toml import write_exe, write_loop_toml, write_uv
+from _loop_toml import write_exe, write_gh, write_loop_toml, write_uv
 from test_bootstrap_interactive import run_bootstrap
 from test_update import (
     FILES,
@@ -133,6 +133,7 @@ def run_loop(tmp_path: Path, harness: Path) -> subprocess.CompletedProcess:
     """run.sh with one bead ready and a fake claude, stopped by the 2nd sleep."""
     bin_dir = tmp_path / "run-bin"
     write_uv(bin_dir)
+    write_gh(bin_dir)
     scripts = {
         "bd": 'case "$1" in ready) echo \'[{"id":"demo-1"}]\' ;; *) echo "[]" ;; esac\n',
         "claude": "echo session\n",
@@ -165,13 +166,10 @@ def run_loop(tmp_path: Path, harness: Path) -> subprocess.CompletedProcess:
 def loop_project(tmp_path: Path) -> tuple[Path, Path]:
     clone = make_clone(tmp_path)
     project = make_project(tmp_path, clone)
-    # The project's run.sh is the copy under test. Local mode needs no gh.
+    # The project's run.sh is the copy under test. run_loop fakes gh.
     (project / ".loop/run.sh").write_bytes(RUN_SH.read_bytes())
     (project / ".loop/run.py").write_bytes(RUN_PY.read_bytes())
-    write_loop_toml(
-        project / ".loop/loop.toml",
-        {**loop_toml_values(project), "ship.mode": "local", "ship.github_account": ""},
-    )
+    write_loop_toml(project / ".loop/loop.toml", loop_toml_values(project))
     return clone, project / ".loop"
 
 

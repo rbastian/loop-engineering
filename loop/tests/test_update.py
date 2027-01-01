@@ -101,7 +101,6 @@ def loop_toml_values(project: Path) -> dict[str, str]:
         "project.primary": str(project),
         "project.bead_prefix": "demo",
         "project.human": NAMES["HUMAN"],
-        "ship.mode": "pr",
         "ship.github_account": "dana-gh",
         "coder.name": NAMES["CODER"],
         "coder.worktree": f"{project}-bob",
@@ -369,7 +368,7 @@ def test_refuses_an_invalid_loop_toml_with_its_key_paths(tmp_path):
     assert_refused(result, before, project)
     assert ".loop/loop.toml is not valid" in result.stdout
     assert "loop.toml: coder.name: missing required key" in result.stdout
-    assert "loop.toml: ship.github_account: must be set in pr mode" in result.stdout
+    assert "loop.toml: ship.github_account: must not be empty" in result.stdout
 
 
 def test_refuses_a_missing_loop_toml_without_key_value_lines(tmp_path):

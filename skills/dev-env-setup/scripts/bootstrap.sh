@@ -10,15 +10,13 @@
 #   LOOP_CODER     — the coder agent's name (default: Ralph)
 #   LOOP_REVIEWER   — the reviewer agent's name (default: Alice)
 #   LOOP_HUMAN      — the bd assignee who approves merges (default: $USER)
-#   LOOP_SHIP_MODE  — pr (default) or local, for a repository with one user
 #   LOOP_CODER_ENGINE    — claude (default), codex, fw, agy or freehand, the coder's CLI
 #   LOOP_CODER_MODEL     — the coder's model; empty means the engine's default
 #   LOOP_REVIEWER_ENGINE — claude (default), codex, fw, agy or freehand, the reviewer's CLI
 #   LOOP_REVIEWER_MODEL  — the reviewer's model; empty means the engine's default
 #   fw and freehand have no default model, so an agent on fw or freehand needs
 #   its model variable.
-#   LOOP_GITHUB_ACCOUNT — the GitHub account that the agents use; required in
-#                         pr mode, written empty in local mode
+#   LOOP_GITHUB_ACCOUNT — the GitHub account that the agents use; required
 #
 # Safe to run twice: each step skips itself when its work is already done.
 # Commits nothing and creates no worktrees; worktrees.sh does that afterwards.
@@ -57,7 +55,6 @@ shift 2
 CODER="${LOOP_CODER:-Ralph}"
 REVIEWER="${LOOP_REVIEWER:-Alice}"
 HUMAN="${LOOP_HUMAN:-$USER}"
-SHIP_MODE="${LOOP_SHIP_MODE:-pr}"
 CODER_ENGINE="${LOOP_CODER_ENGINE:-claude}"
 CODER_MODEL="${LOOP_CODER_MODEL:-}"
 REVIEWER_ENGINE="${LOOP_REVIEWER_ENGINE:-claude}"
@@ -76,18 +73,9 @@ if [ "$CODER" = "$REVIEWER" ]; then
 fi
 check_engine LOOP_ CODER "$CODER_ENGINE" "$CODER_MODEL" || exit 1
 check_engine LOOP_ REVIEWER "$REVIEWER_ENGINE" "$REVIEWER_MODEL" || exit 1
-case "$SHIP_MODE" in
-    pr | local) ;;
-    *)
-        echo "ERROR: LOOP_SHIP_MODE must be pr or local (got: $SHIP_MODE)"
-        exit 1
-        ;;
-esac
-# run.sh pins this account in pr mode. local mode has no remote, so no account.
-if [ "$SHIP_MODE" = local ]; then
-    GITHUB_ACCOUNT=""
-elif [ -z "$GITHUB_ACCOUNT" ]; then
-    echo "ERROR: pr mode needs LOOP_GITHUB_ACCOUNT, the GitHub account that the agents use"
+# run.sh pins this account: the agents push and open pull requests as it.
+if [ -z "$GITHUB_ACCOUNT" ]; then
+    echo "ERROR: LOOP_GITHUB_ACCOUNT is required: the GitHub account that the agents use"
     exit 1
 elif ! [[ "$GITHUB_ACCOUNT" =~ ^[A-Za-z0-9-]+$ ]]; then
     echo "ERROR: LOOP_GITHUB_ACCOUNT must be a GitHub user name: letters, digits and hyphens (got: $GITHUB_ACCOUNT)"
@@ -103,9 +91,8 @@ step() { printf '\n==> %s\n' "$*"; }
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 
 missing=0
-TOOLS=(git uv bd jq claude)
-# pr mode pushes branches and opens pull requests.
-[ "$SHIP_MODE" = pr ] && TOOLS+=(gh)
+# gh pushes branches and opens pull requests.
+TOOLS=(git uv bd jq claude gh)
 # Each engine is also its command. run.sh runs fw --check at start, so
 # bootstrap.sh only looks for the command.
 for engine in "$CODER_ENGINE" "$REVIEWER_ENGINE"; do
@@ -306,7 +293,7 @@ else
         echo "ERROR: the values above do not make a valid .loop/loop.toml; wrote none"
         exit 1
     fi
-    echo "wrote .loop/loop.toml for $NAME: $CODER codes, $REVIEWER reviews, $HUMAN merges, ship mode $SHIP_MODE${GITHUB_ACCOUNT:+ as $GITHUB_ACCOUNT}, coder on $CODER_ENGINE${CODER_MODEL:+ ($CODER_MODEL)}, reviewer on $REVIEWER_ENGINE${REVIEWER_MODEL:+ ($REVIEWER_MODEL)}"
+    echo "wrote .loop/loop.toml for $NAME: $CODER codes, $REVIEWER reviews, $HUMAN merges, pull requests as $GITHUB_ACCOUNT, coder on $CODER_ENGINE${CODER_MODEL:+ ($CODER_MODEL)}, reviewer on $REVIEWER_ENGINE${REVIEWER_MODEL:+ ($REVIEWER_MODEL)}"
 fi
 if [ -f .loop/project.md ]; then
     echo ".loop/project.md exists; keeping it"

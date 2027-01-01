@@ -65,11 +65,11 @@ def run_worktrees(tmp_path: Path, project: Path) -> subprocess.CompletedProcess:
 
 def test_an_invalid_loop_toml_stops_before_any_commit_or_worktree(tmp_path):
     project = make_project(
-        tmp_path, {"ship.mode": "git", "coder.worktree": "proj-ralph"}
+        tmp_path, {"ship.github_account": "", "coder.worktree": "proj-ralph"}
     )
     result = run_worktrees(tmp_path, project)
     assert result.returncode == 1
-    assert "loop.toml: ship.mode: must be pr or local (got: git)" in result.stderr
+    assert "loop.toml: ship.github_account: must not be empty" in result.stderr
     assert (
         "loop.toml: coder.worktree: must be an absolute path (got: proj-ralph)"
         in result.stderr
@@ -90,20 +90,23 @@ def test_a_missing_loop_toml_stops_with_a_hint(tmp_path):
     assert "==> commit" not in result.stdout
 
 
-def test_a_pr_mode_without_origin_hints_valid_toml(tmp_path):
-    project = make_project(
-        tmp_path, {"ship.mode": "pr", "ship.github_account": "someone"}
-    )
+def test_no_origin_stops_with_a_hint(tmp_path):
+    project = make_project(tmp_path, {"ship.github_account": "someone"})
     result = run_worktrees(tmp_path, project)
     assert result.returncode == 1
-    assert 'set mode = "local" under [ship]' in result.stdout
+    assert "ERROR: the repository has no origin remote" in result.stdout
+    assert "git remote add origin" in result.stdout
     assert "==> commit" not in result.stdout
 
 
 def test_a_valid_loop_toml_creates_both_worktrees(tmp_path):
     project = make_project(tmp_path, {})
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    git(project, "remote", "add", "origin", str(origin))
     result = run_worktrees(tmp_path, project)
     assert result.returncode == 0, result.stdout + result.stderr
+    assert git(origin, "rev-parse", "main") == git(project, "rev-parse", "main")
     assert (Path(f"{project}-ralph") / ".git").exists()
     assert (Path(f"{project}-alice") / ".git").exists()
     assert "Ralph's worktree" in result.stdout

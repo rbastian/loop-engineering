@@ -15,13 +15,12 @@ from _loop_toml import install_run_sh, write_exe, write_uv
 
 STARTED = "session starts ==="
 PROSE = "# Project\n\nThe prose that the team shares.\n"
-# AC3 names all thirteen, so the test keeps its own list instead of reading
+# AC3 names all twelve, so the test keeps its own list instead of reading
 # config.py.
 NAMES = (
     "PRIMARY",
     "BEAD_PREFIX",
     "HUMAN",
-    "SHIP_MODE",
     "GITHUB_ACCOUNT",
     "CODER",
     "CODER_ENGINE",
@@ -92,7 +91,7 @@ def roles_block(text: str) -> dict[str, str]:
 
 
 def test_an_invalid_loop_toml_stops_before_anything_runs(tmp_path):
-    run_sh, env = setup(tmp_path, {"coder.engine": "gemini", "ship.mode": "pr"})
+    run_sh, env = setup(tmp_path, {"coder.engine": "gemini", "ship.github_account": ""})
     result = run(tmp_path, run_sh, env)
     out = result.stdout + result.stderr
     assert result.returncode == 1
@@ -100,7 +99,7 @@ def test_an_invalid_loop_toml_stops_before_anything_runs(tmp_path):
         "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)"
         in out
     )
-    assert "loop.toml: ship.github_account: must be set in pr mode" in out
+    assert "loop.toml: ship.github_account: must not be empty" in out
     assert STARTED not in out
     assert calls(tmp_path) == []
 
@@ -127,7 +126,7 @@ def test_the_print_shows_the_prompt_then_the_prose_then_the_roles(tmp_path):
     assert tuple(roles) == NAMES
     assert roles["CODER"] == "Ralph"
     assert roles["CODER_MODEL"] == "claude-opus-5-5"
-    assert roles["SHIP_MODE"] == "local"
+    assert roles["GITHUB_ACCOUNT"] == "tester"
     assert calls(tmp_path) == []
 
 

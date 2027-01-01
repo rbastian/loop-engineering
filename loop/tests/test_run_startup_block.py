@@ -1,7 +1,7 @@
 """loop/run.sh prints its configuration at startup and its identity per session (lpe-a2h).
 
 After every startup check passes, run.sh prints one block: the agent and its
-role, the harness label, the ship mode, the prompt, the logs, the time limit
+role, the harness label, the GitHub account, the prompt, the logs, the time limit
 and the harness version. Each session start line names the agent, the role
 and the same label. These tests reuse the fakes from test_run_watchdog.py and
 test_run_fw.py, write loop.toml beside run.sh, and write a project overlay
@@ -13,37 +13,30 @@ from pathlib import Path
 
 import pytest
 import run
-from _loop_toml import write_loop_toml
+from _loop_toml import write_gh, write_loop_toml
 from test_run_fw import FW_MODEL, setup_fw
-from test_run_watchdog import run_loop, setup_loop, write_exe
+from test_run_watchdog import run_loop, setup_loop
 from test_watch import watch
 
 TOKEN = "gho_secrettoken987"
 API_KEY = "fw_secretkey654"
 
 
-def write_overlay(tmp_path: Path, ship: str = "pr", primary: Path | None = None):
+def write_overlay(tmp_path: Path, primary: Path | None = None):
     """Write loop.toml and the prose overlay. Without PRIMARY, the primary is
-    a clean repository on main outside tmp_path's files, so that the reviewer
-    does not wait for it in local mode."""
+    a folder outside tmp_path's files."""
     if primary is None:
         primary = tmp_path / "primary"
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
-        subprocess.run([*git, "init", "-q", "-b", "main", str(primary)], check=True)
-        subprocess.run(
-            [*git, "-C", str(primary), "commit", "-q", "--allow-empty", "-m", "x"],
-            check=True,
-        )
+        primary.mkdir()
     write_loop_toml(
         tmp_path / ".loop/loop.toml",
         {
             "project.primary": str(primary),
-            "ship.mode": ship,
-            "ship.github_account": "rbastian" if ship == "pr" else "",
+            "ship.github_account": "rbastian",
         },
     )
     (tmp_path / "project.md").write_text("# Project\n")
-    write_exe(tmp_path / "bin" / "gh", f"echo {TOKEN}\n")
+    write_gh(tmp_path / "bin", TOKEN)
 
 
 def run_as(tmp_path: Path, env: dict[str, str], agent: str = "Alice"):
@@ -89,7 +82,7 @@ def test_the_reviewer_on_fw_prints_the_startup_block(tmp_path):
 
 def test_the_block_prints_before_the_first_poll(tmp_path):
     env = setup_fw(tmp_path)
-    write_overlay(tmp_path, ship="local")
+    write_overlay(tmp_path)
 
     result = run_as(tmp_path, env)
 
@@ -100,7 +93,7 @@ def test_the_block_prints_before_the_first_poll(tmp_path):
 
 def test_defaults_without_logs_or_limit_or_overlay_inside_primary(tmp_path):
     env = setup_loop(tmp_path, "exit 0\n")
-    write_overlay(tmp_path, ship="local")
+    write_overlay(tmp_path)
     env["LOOP_SESSION_TIMEOUT"] = "0"
 
     result = run_as(tmp_path, env, agent="Ralph")
@@ -108,7 +101,7 @@ def test_defaults_without_logs_or_limit_or_overlay_inside_primary(tmp_path):
     block = block_of(result.stdout)
     assert block[0] == "=== Ralph (coder) ==="
     assert "harness  cc/claude-opus-5-5" in block
-    assert "ship     local" in block
+    assert "ship     pr, as rbastian" in block
     # The primary is a sibling folder: the paths stay absolute.
     assert f"prompt   {tmp_path}/CODER.md + {tmp_path}/project.md" in block
     assert "logs     off" in block
@@ -131,7 +124,7 @@ def test_no_overlay_prints_no_overlay(tmp_path):
 )
 def test_the_role_comes_from_loop_toml(tmp_path, agent, role):
     env = setup_loop(tmp_path, "exit 0\n")
-    write_overlay(tmp_path, ship="local")
+    write_overlay(tmp_path)
 
     result = run_as(tmp_path, env, agent=agent)
 
@@ -165,7 +158,7 @@ def test_run_sh_and_watch_py_give_the_same_label(engine, model, label):
 
 def test_the_session_start_line_names_agent_role_and_label(tmp_path):
     env = setup_fw(tmp_path)
-    write_overlay(tmp_path, ship="local")
+    write_overlay(tmp_path)
 
     result = run_as(tmp_path, env)
 
@@ -193,7 +186,7 @@ def test_no_token_or_key_appears_in_the_output(tmp_path):
 
 def test_print_prompt_prints_only_the_prompt(tmp_path):
     env = setup_loop(tmp_path, "exit 0\n")
-    write_overlay(tmp_path, ship="local")
+    write_overlay(tmp_path)
     env["LOOP_PRINT_PROMPT"] = "1"
 
     result = run_as(tmp_path, env, agent="Ralph")

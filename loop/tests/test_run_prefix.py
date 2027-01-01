@@ -10,7 +10,7 @@ step calls the stub instead of watch.py.
 import subprocess
 from pathlib import Path
 
-from _loop_toml import install_run_sh, uv_body
+from _loop_toml import install_run_sh, uv_body, write_gh
 from test_run_github_account import write_exe
 
 
@@ -32,6 +32,7 @@ def summary_args(tmp_path: Path, prefix: str) -> list[str]:
         "esac\n",
     )
     write_exe(bin_dir / "claude", "")
+    write_gh(bin_dir)
     # Record only the watch.py call.
     write_exe(
         bin_dir / "uv",

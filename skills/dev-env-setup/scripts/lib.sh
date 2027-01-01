@@ -135,7 +135,7 @@ config_py() {
 }
 
 # Set the shell variables that config.py export prints (CODER, REVIEWER,
-# HUMAN, SHIP_MODE, CODER_WORKTREE and the others) from FILE, a loop.toml.
+# HUMAN, CODER_WORKTREE and the others) from FILE, a loop.toml.
 # When FILE is not valid, config.py prints each error with its key path, and
 # the function prints one more line and fails. Usage: load_loop_config FILE
 load_loop_config() {
@@ -147,8 +147,9 @@ load_loop_config() {
     eval "$values"
 }
 
-# The shell names of the values in loop.toml, as an extended regular
-# expression for a KEY=value line of an old .loop/project.md.
+# The shell names of the KEY=value lines of an old .loop/project.md, as an
+# extended regular expression. SHIP_MODE is not in loop.toml any more, but
+# update.sh still strips its old line.
 LOOP_KEYS_RE='CODER|REVIEWER|HUMAN|CODER_ENGINE|CODER_MODEL|REVIEWER_ENGINE|REVIEWER_MODEL|BEAD_PREFIX|SHIP_MODE|GITHUB_ACCOUNT|PRIMARY|CODER_WORKTREE|REVIEWER_WORKTREE'
 
 # Print one TOML table: the [TABLE] line, then KEY = "value" for each
@@ -172,7 +173,7 @@ write_loop_toml() {
     {
         toml_table project PRIMARY=primary BEAD_PREFIX=bead_prefix HUMAN=human
         echo
-        toml_table ship SHIP_MODE=mode GITHUB_ACCOUNT=github_account
+        toml_table ship GITHUB_ACCOUNT=github_account
         echo
         toml_table coder CODER=name CODER_ENGINE=engine CODER_MODEL=model CODER_WORKTREE=worktree
         echo

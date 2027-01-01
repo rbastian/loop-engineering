@@ -6,15 +6,13 @@ The loop has three roles: CODER, REVIEWER and HUMAN. The coder and the reviewer 
 
 - The coder implements one bead per session in its own git worktree, on the home branch `loop`.
 - The reviewer reads the coder's branch in its own worktree, on a detached HEAD.
-- What happens after a review passes depends on the ship mode.
+- The coder opens a pull request, and the human approves and merges it after the review passes.
 
 You write the spec interactively, and the agents implement it headlessly. Each session starts fresh and reads its bead, prompts, project configuration and repository. Beads records task progress and handoffs between sessions.
 
-## Ship modes
+## Pull requests
 
-The ship mode is a setting in `.loop/loop.toml`. It has two values.
-
-`pr` is the default. Use it for every repository that more than one person works in.
+Pull requests are the only workflow.
 
 1. The coder pushes the branch to `origin` and opens a pull request against `main`.
 2. The reviewer reviews the branch and posts the result as a pull request comment.
@@ -23,13 +21,11 @@ The ship mode is a setting in `.loop/loop.toml`. It has two values.
 
 The reviewer comments but does not approve. The agents act as the GitHub account in `github_account` under `[ship]` in `.loop/loop.toml`, usually the human's own account. GitHub does not let an account approve its own pull request. Any CI on the pull request runs in addition to the gate.
 
-`.loop/project.md` also holds the one list of the remote actions that each role can do in `pr` mode, under "Remote actions in `pr` mode". An action that is not on the list is not allowed.
-
-`local` is only for a repository with one user. No remote is necessary. If the review passes, the reviewer merges the branch into `main` in the primary checkout with `git merge --no-ff`. Then the reviewer closes the bead, sets `loop=accept` and assigns the bead to the human.
+`.loop/project.md` also holds the one list of the remote actions that each role can do, under "Remote actions". An action that is not on the list is not allowed.
 
 ### Pull request text
 
-In `pr` mode the coder's pull request description and the reviewer's pull request comments are Markdown. Each agent passes the text with `--body-file -` and a quoted heredoc (`<<'EOF'`). The shell expands nothing inside a quoted heredoc, so backticks, `$` and quotes reach GitHub unchanged. The agent types the bead ID, the round and the sha into the text itself. The bead notes stay plain text with the same markers, because the routing, the watchers and `run.sh` read them.
+The coder's pull request description and the reviewer's pull request comments are Markdown. Each agent passes the text with `--body-file -` and a quoted heredoc (`<<'EOF'`). The shell expands nothing inside a quoted heredoc, so backticks, `$` and quotes reach GitHub unchanged. The agent types the bead ID, the round and the sha into the text itself. The bead notes stay plain text with the same markers, because the routing, the watchers and `run.sh` read them.
 
 When it opens the pull request, the coder writes the description once. It has a bead line, a summary, one bullet per changed file or area, and one checklist line per acceptance criterion:
 
@@ -51,7 +47,7 @@ The PR description and the review comments are structured Markdown. Each body go
 - [ ] 2. A live PR shows the layout (not checked: no network in the test run)
 ```
 
-The reviewer posts one comment for each pass, round 1 fail and escalation. The heading names the outcome and the round: `passed`, `changes needed` or `escalated to <human>`. A short block gives the method, the finding counts and the gate result. Then come `### Blocking findings` (a numbered list, left out on a pass), `### Departures from the design` (only on a pass in `pr` mode, one bullet for each "Departure:" note of the coder, and left out when there is no departure), `### Decisions` (only on a pass in `pr` mode, one bullet for each "Decision:" note of the coder), `### Checked`, `### Non-blocking findings` and `### Acceptance evidence` as a table:
+The reviewer posts one comment for each pass, round 1 fail and escalation. The heading names the outcome and the round: `passed`, `changes needed` or `escalated to <human>`. A short block gives the method, the finding counts and the gate result. Then come `### Blocking findings` (a numbered list, left out on a pass), `### Departures from the design` (only on a pass, one bullet for each "Departure:" note of the coder, and left out when there is no departure), `### Decisions` (only on a pass, one bullet for each "Decision:" note of the coder), `### Checked`, `### Non-blocking findings` and `### Acceptance evidence` as a table:
 
 ```markdown
 ## Review by Alice: changes needed (round 1)
@@ -100,14 +96,12 @@ This table is the one source for the `loop` values. `CODER.md` and `REVIEWER.md`
 | `rebased` | coder | At handoff after a rebase only, with any conflicts that the coder resolved in it | reviewer | `in_progress` |
 | `reviewing` | reviewer | A review round started (Phase 1 step 1), after the reviewer sets the round | reviewer | `in_progress` |
 | `returned` | reviewer | Round 1 failed | coder | `in_progress` |
-| `rebase` | reviewer | Merge conflict, or pull request `CONFLICTING` | coder | `in_progress` |
-| `merge-wait` | reviewer | `local` mode, review passed, primary checkout busy | reviewer | `in_progress` |
-| `merge` | reviewer | `pr` mode, review passed | human | `in_progress` |
-| `accept` | reviewer, or coder in recovery | `local` mode, merged and closed. In one recovery case the coder sets it: its Phase 0 finds the branch already merged to `main`. | human | `closed` |
-| `escalated` | reviewer | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from the human, or in `local` mode a routine departure from the design that a "Departure:" note explains with a sound reason | human | `in_progress` |
+| `rebase` | reviewer | Pull request `CONFLICTING` | coder | `in_progress` |
+| `merge` | reviewer | Review passed | human | `in_progress` |
+| `escalated` | reviewer | Round 2 or later failed, or the gate fails or a blocking finding remains after a decision from the human | human | `in_progress` |
 | `parked` | coder or reviewer | The coder: gate fails twice at step 12, push or `gh` fails at step 13, no code written at step 10, a proposed spec change (a "Spec change proposed:" note), design unclear, or a rebase conflict that needs a design decision. The reviewer: Review not run, because its default review method cannot run. | human | If a branch with work exists, use `in_progress`. Otherwise, use `open` with the branch deleted. |
 | `blocked` | coder | Gate fails on `main` (broken main), beside the dependency on the `broken-main` bug bead | coder | `open` |
-| `done` | human, or coder in recovery | After the merge and `bd close` in `pr` mode, or after acceptance in `local` mode. In one recovery case the coder sets it: its Phase 0 finds the pull request already merged. | unchanged | `closed` |
+| `done` | human, or coder in recovery | After the merge and `bd close`. In one recovery case the coder sets it: its Phase 0 finds the pull request already merged. | unchanged | `closed` |
 
 The `round` dimension follows these rules:
 
@@ -146,8 +140,8 @@ If its default review method cannot run, the reviewer parks a bead with a "Revie
 The agent prompts hold only the loop protocol. They contain no facts about a project. At the start of every session, `run.sh` builds each prompt from three parts, in this order:
 
 1. The role prompt, for example `CODER.md`.
-2. `project.md`, the overlay. It is prose that the whole team shares: what the project is, the meaning of each role, the ship mode and the remote actions, the tech stack, the gate, the external services and the extra review checks.
-3. The "Roles and paths" block that `config.py roles` prints from `.loop/loop.toml`. It gives the values of the thirteen names, for example `CODER`, `SHIP_MODE` and `CODER_WORKTREE`. The block comes last, so it stays in the Project section that the role prompts name.
+2. `project.md`, the overlay. It is prose that the whole team shares: what the project is, the meaning of each role, the pull request workflow and the remote actions, the tech stack, the gate, the external services and the extra review checks.
+3. The "Roles and paths" block that `config.py roles` prints from `.loop/loop.toml`. It gives the values of the twelve names, for example `CODER`, `GITHUB_ACCOUNT` and `CODER_WORKTREE`. The block comes last, so it stays in the Project section that the role prompts name.
 
 `project.md` holds no values. Either role can run on `claude`, `codex`, `fw`, `agy` or `freehand`. See [Configuration](#configuration) for the values.
 
@@ -161,7 +155,7 @@ These variables control the overlay:
 
 ## Configuration
 
-`.loop/loop.toml` is the local configuration of the loop. It holds the facts that differ between machines: the paths, the agent names, the engines, the models and the ship mode. `config.py` is the one script that reads it. `run.sh`, `layout.sh`, `worktrees.sh`, `bootstrap.sh` and `update.sh` call it, and `run.py` calls its `load` function. Each of them checks the file first. If the file is not valid, the script prints the error of each key path and stops before any loop, pane or worktree starts.
+`.loop/loop.toml` is the local configuration of the loop. It holds the facts that differ between machines: the paths, the agent names, the engines, the models and the GitHub account. `config.py` is the one script that reads it. `run.sh`, `layout.sh`, `worktrees.sh`, `bootstrap.sh` and `update.sh` call it, and `run.py` calls its `load` function. Each of them checks the file first. If the file is not valid, the script prints the error of each key path and stops before any loop, pane or worktree starts.
 
 The schema:
 
@@ -172,8 +166,7 @@ bead_prefix = "lpe"                 # required
 human = "Rob Bastian"               # required: the bd assignee for the human's queues
 
 [ship]
-mode = "pr"                         # required: pr or local
-github_account = "rbastian"         # required in pr mode, empty or absent in local mode
+github_account = "rbastian"         # required: the GitHub account that the agents use
 
 [coder]
 name = "Ralph"                      # required: the bd assignee that the coder's loop polls for
@@ -191,12 +184,11 @@ worktree = "/path/to/project-alice" # required
 Every path must be absolute. `config.py` reports an error for each of these problems:
 
 - An unknown table or key, or a missing required key.
-- An engine or a ship mode outside its allowed values.
+- An engine outside its allowed values.
 - A value that is not a string, or a value that contains `{{`.
 - Engine `fw` or `freehand` with an empty model.
-- An empty `github_account` in `pr` mode, or a `github_account` in `local` mode.
 - A relative path.
-- An empty `bead_prefix`, `human` or agent `name`, or one that holds only whitespace.
+- An empty `bead_prefix`, `human`, `github_account` or agent `name`, or one that holds only whitespace.
 - The same name for the coder and the reviewer.
 - The same path twice among `primary` and the two `worktree` values. A trailing slash does not make two paths differ.
 - A TOML syntax error, with its line number.
@@ -207,7 +199,7 @@ The subcommands:
 
 - `config.py check` exits 0 and prints nothing if the file is valid. Otherwise it prints the errors and exits 1.
 - `config.py get <table.key>` prints one value, with its default applied. An unknown key exits 1.
-- `config.py export` prints one shell assignment per line, for `eval` in bash 3.2. The names are `PRIMARY`, `BEAD_PREFIX`, `HUMAN`, `SHIP_MODE`, `GITHUB_ACCOUNT`, `CODER`, `CODER_ENGINE`, `CODER_MODEL`, `CODER_WORKTREE`, `REVIEWER`, `REVIEWER_ENGINE`, `REVIEWER_MODEL` and `REVIEWER_WORKTREE`. Each value is in single quotes.
+- `config.py export` prints one shell assignment per line, for `eval` in bash 3.2. The names are `PRIMARY`, `BEAD_PREFIX`, `HUMAN`, `GITHUB_ACCOUNT`, `CODER`, `CODER_ENGINE`, `CODER_MODEL`, `CODER_WORKTREE`, `REVIEWER`, `REVIEWER_ENGINE`, `REVIEWER_MODEL` and `REVIEWER_WORKTREE`. Each value is in single quotes.
 - `config.py roles` prints a `## Roles and paths` heading and one bash code block with the same names and unquoted values. `run.sh` adds this block to each prompt.
 
 Each subcommand checks the file first and exits 1 if the file is not valid. By default, `config.py` reads `loop.toml` in its own directory. `--file <path>` reads another file. A Python script can call `load(path)`, which returns the values with defaults applied or raises `ConfigError`. The `errors` attribute of `ConfigError` holds the list of error lines.
@@ -227,7 +219,7 @@ Before lpe-umq.2, `.loop/project.md` held the values as `KEY=value` lines, for e
 
 ## Install in a project
 
-The `dev-env-setup` skill in `../skills/dev-env-setup` does the setup. See the root README for how to install it. The skill asks for the agent names, the ship mode and the human who approves merges. It copies this folder into the project as `.loop/`, writes `.loop/project.md` from the template, and writes `.loop/loop.toml` from the answers. It also writes the interactive section into `CLAUDE.md` and `AGENTS.md`, between the `<!-- BEGIN LOOP INTERACTIVE -->` and `<!-- END LOOP INTERACTIVE -->` markers. Then it creates both worktrees and starts both loops and both watchers in Rex, or prints the commands outside Rex.
+The `dev-env-setup` skill in `../skills/dev-env-setup` does the setup. See the root README for how to install it. The skill asks for the agent names, the GitHub account and the human who approves merges. It copies this folder into the project as `.loop/`, writes `.loop/project.md` from the template, and writes `.loop/loop.toml` from the answers. It also writes the interactive section into `CLAUDE.md` and `AGENTS.md`, between the `<!-- BEGIN LOOP INTERACTIVE -->` and `<!-- END LOOP INTERACTIVE -->` markers. Then it creates both worktrees and starts both loops and both watchers in Rex, or prints the commands outside Rex.
 
 To set up a project by hand, follow these steps:
 
@@ -235,7 +227,7 @@ To set up a project by hand, follow these steps:
 2. Copy `project.template.md` to `.loop/project.md` and fill every `{{...}}` placeholder. Write `.loop/loop.toml` as in [Configuration](#configuration), and run `uv run .loop/config.py check`.
 3. Add `extend-exclude = [".loop"]` under `[tool.ruff]` in `pyproject.toml`, so that the gate does not lint the harness. pytest skips folders that start with a dot.
 4. Fill the placeholders in `interactive.template.md` and put the result into `CLAUDE.md` and `AGENTS.md`, after the first H1 heading and before the beads blocks.
-5. In `pr` mode, make sure that the repository has an `origin` remote, that `main` is on it, and that `gh` is authenticated.
+5. Make sure that the repository has an `origin` remote, that `main` is on it, and that `gh` is authenticated.
 6. Copy `../skills/review-bead/SKILL.md` to `.claude/skills/review-bead/SKILL.md` and `../skills/review-bead/agents/cold-reader.md` to `.claude/agents/cold-reader.md`. In the agent, replace `{{CODER_MODEL}}` with `coder.model` when the coder runs on `claude`, or delete the `model:` line.
 7. Create the worktrees from the primary checkout:
 
@@ -341,7 +333,7 @@ The default log directory changed from `/tmp/ralph-sessions` to `/tmp/loop-sessi
 
 ### Startup block
 
-After every startup check passes, and before it polls for beads, `run.sh` prints its configuration once. For example, the reviewer on `fw` in `pr` mode prints this block:
+After every startup check passes, and before it polls for beads, `run.sh` prints its configuration once. For example, the reviewer on `fw` prints this block:
 
 ```text
 === Alice (reviewer) ===
@@ -359,7 +351,7 @@ The rows have these values:
 |---|---|
 | title | The agent name and its role. If the name equals `coder.name` in `.loop/loop.toml`, the role is `coder`. If it equals `reviewer.name`, the role is `reviewer`. Otherwise, the role is `unknown role`. |
 | `harness` | The label in the same form as the watcher: `cc/<model>` on `claude`, `codex/<model>` on `codex` (`codex/codex default` with no model), `cc@fw/<model>` on `fw`, and `fh/<model>` on `freehand`. |
-| `ship` | `pr, as <GITHUB_ACCOUNT>` in `pr` mode, and `local` in `local` mode. |
+| `ship` | `pr, as <GITHUB_ACCOUNT>`. |
 | `prompt` | The prompt file and the overlay file. If `LOOP_OVERLAY=none`, the value is `+ no overlay`. |
 | `logs` | `LOOP_LOG_DIR`, or `off` without `LOOP_STREAM_LOG`. |
 | `timeout` | `LOOP_SESSION_TIMEOUT`, or `none` for `0`. |
@@ -375,14 +367,14 @@ Each session starts with one line that names the agent, the role and the same la
 
 ### GitHub account
 
-In `pr` mode, `run.sh` pins the GitHub account that the agents use. A wrong active `gh` account then cannot open a pull request or post a comment. At start, before the first session, `run.sh` does these steps:
+`run.sh` pins the GitHub account that the agents use. A wrong active `gh` account then cannot open a pull request or post a comment. At start, before the first session, `run.sh` does these steps:
 
-1. It reads `github_account` under `[ship]` from `.loop/loop.toml`. If the value is empty, the check of `loop.toml` stops the loop with the error `ship.github_account: must be set in pr mode`.
+1. It reads `github_account` under `[ship]` from `.loop/loop.toml`. If the value is empty, the check of `loop.toml` stops the loop with the error `ship.github_account: must not be empty`.
 2. It gets the token of that account with `gh auth token --user <account>`. If that fails, it stops and tells you to run `gh auth login` for that account.
 3. It exports the token as `GH_TOKEN` for every session. `gh` uses it, and so does `git` over HTTPS through the credential helper of `gh`. `run.sh` does not print the token.
 4. If `origin` is an SSH URL (`git@<host>:...` or `ssh://git@<host>/...`), it runs `ssh -T git@<host>` once. If the reply does not greet `GITHUB_ACCOUNT`, it stops with an error that shows both account names. An HTTPS `origin` gets no SSH check.
 
-Each failure stops the loop with exit code 1. `run.sh` does not change the SSH or git configuration. In `local` mode, `run.sh` skips all of these steps and calls neither `gh` nor `ssh`.
+Each failure stops the loop with exit code 1. `run.sh` does not change the SSH or git configuration.
 
 ### Session time limit
 
@@ -573,7 +565,7 @@ harness is 3 commits behind loop-engineering; run update.sh
 To update a project, do these steps:
 
 1. Stop both loops and their sessions with the procedure under [Stop and restart](#stop-and-restart).
-2. In the primary checkout, start a branch for the update in `pr` mode. In `local` mode, stay on `main`.
+2. In the primary checkout, start a branch for the update.
 3. Run the update:
 
    ```bash
@@ -582,8 +574,8 @@ To update a project, do these steps:
 
    `update.sh` finds the clone from its own location, like `bootstrap.sh`. Set `LOOP_HOME` to use another clone.
 4. Read the diff that `update.sh` prints. Make sure that neither combined prompt contains unresolved `{{...}}` placeholders: run `LOOP_PRINT_PROMPT=1 .loop/run.sh <agent> .loop/CODER.md`, and the same for `.loop/REVIEWER.md`.
-5. Commit only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/skills/review-bead/SKILL.md` or `.claude/agents/cold-reader.md`. `update.sh` lists them and prints the next steps. In `pr` mode, open a pull request, merge it, and pull `main` in the primary checkout.
-6. Only after such a commit, reset each worktree to `main`. The coder's worktree is on the branch `loop`, so run `git reset --hard origin/main` there in `pr` mode, or `git reset --hard main` in `local` mode.
+5. Commit only when a tracked file changed: `.gitignore`, `.loop/project.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/skills/review-bead/SKILL.md` or `.claude/agents/cold-reader.md`. `update.sh` lists them and prints the next steps. Open a pull request, merge it, and pull `main` in the primary checkout.
+6. Only after such a commit, reset each worktree to `main`. The coder's worktree is on the branch `loop`, so run `git reset --hard origin/main` there.
 7. Restart the loops and the watchers.
 
 When no tracked file changed, `update.sh` prints `update.sh changed no tracked file. Restart the loops and the watchers.`, and steps 2, 5 and 6 are not needed. The loops and the watchers read `.loop/` in the primary checkout, never in a worktree.
@@ -610,7 +602,7 @@ Before lpe-0y3, the agents routed on the last marker in the bead notes. The huma
 
 1. Stop both loops and their sessions with the procedure under [Stop and restart](#stop-and-restart).
 2. List the in-flight beads: `bd list --status=in_progress`, and the beads with the old labels: `bd list --label merge`, `bd list --label accept` and `bd list --label escalated`.
-3. For each bead, read its last note marker and set `loop` from the table under [Routing state](#routing-state). For example, "Returned to Ralph after review round 1" becomes `loop=returned`, and "Review passed, awaiting merge" becomes `loop=merge-wait`.
+3. For each bead, read its last note marker and set `loop` from the table under [Routing state](#routing-state). For example, "Returned to Ralph after review round 1" becomes `loop=returned`.
 4. For each bead that the reviewer saw, set `round` to the number in its newest "Review round <n> started" note: `bd set-state <id> round=<n>`.
 5. Replace each old label with its state: run `bd set-state <id> loop=<value>`, then `bd label remove <id> <old label>`.
 6. Update the installed prompts as in [Update an installed harness](#update-an-installed-harness), then restart the loops.
@@ -630,26 +622,25 @@ Then exclude `.loop` from ruff, as in step 3 of [Install in a project](#install-
 
 ## Rules of engagement
 
-- The coder implements and the reviewer reviews. In `pr` mode the human approves and merges. In `local` mode the reviewer merges and the human accepts.
+- The coder implements and the reviewer reviews. The human approves and merges.
 - The reviewer's default method always runs on every branch: the `/code-review` skill at high effort on `claude`, `codex exec review` on `codex`, or `freehand-review` on `freehand`. The Project section only adds checks to it. The `Review summary:` note gives the number of findings that the default method returned.
-- The reviewer checks each acceptance criterion itself. A coder's note alone is not evidence. Before the `Review summary:` note, the reviewer writes one `Acceptance evidence:` note, with one entry per criterion. Each entry is verified, trusted or not verified. A verified entry names the test, command or line that supports it. If the reviewer cannot repeat the check, a trusted entry names the coder's note that reports the result. A criterion that is not verified is a blocking finding. In `pr` mode the pull request comment carries the same list as a table, one row per criterion.
+- The reviewer checks each acceptance criterion itself. A coder's note alone is not evidence. Before the `Review summary:` note, the reviewer writes one `Acceptance evidence:` note, with one entry per criterion. Each entry is verified, trusted or not verified. A verified entry names the test, command or line that supports it. If the reviewer cannot repeat the check, a trusted entry names the coder's note that reports the result. A criterion that is not verified is a blocking finding. The pull request comment carries the same list as a table, one row per criterion.
 - The coder reads the acceptance criteria with the description and the design. For each criterion that it checks by a means the reviewer cannot repeat, it writes an "Acceptance <k>:" note with what it ran and the result. The reviewer names that note in a trusted entry.
 - A test is required where the project has a test harness for the changed file. The Project section names the files that no test covers. For those files, the coder records a manual check in an "Acceptance <k>:" note, and the reviewer applies the Project section's review checks and does not raise "new behaviour with no test".
-- At handoff the coder writes one "Departure:" note for each departure from the bead, with its reason. It can also write one "Note for <reviewer>:" note, for another fact that the diff cannot give: a criterion that was hard to check, or a risk. It is not a summary. The reviewer judges each note on its merits. A departure with no note is blocking. A departure with an unsound reason is blocking. A routine departure with a sound reason passes in `pr` mode, named first under `### Departures from the design` in the comment and in the `Review summary:` note. In `local` mode the reviewer does not merge it. It escalates the bead to the human without a bounce and writes no "Review round <n> failed:" note.
-- A choice is material when it makes a change that the bead does not ask for to behavior that a user sees, to a public interface, a command line or a stored or shared format, to the dependencies, to the loop's states or note markers, or to security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for. The human settles material choices. The agent that does the work settles routine choices with the simplest option that fits the bead. The coder never parks for a routine choice, and writes a "Decision: <choice> because <reason>" note for each one that a reader of the diff could question. When the bead leaves a material choice open, the coder parks it with a "Spec change proposed: <change> because <evidence>" note as the newest note, so that the human can answer yes or no. The reviewer blocks a material choice that the bead does not settle and that the human did not approve, in both ship modes.
+- At handoff the coder writes one "Departure:" note for each departure from the bead, with its reason. It can also write one "Note for <reviewer>:" note, for another fact that the diff cannot give: a criterion that was hard to check, or a risk. It is not a summary. The reviewer judges each note on its merits. A departure with no note is blocking. A departure with an unsound reason is blocking. A routine departure with a sound reason passes, named first under `### Departures from the design` in the comment and in the `Review summary:` note.
+- A choice is material when it makes a change that the bead does not ask for to behavior that a user sees, to a public interface, a command line or a stored or shared format, to the dependencies, to the loop's states or note markers, or to security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for. The human settles material choices. The agent that does the work settles routine choices with the simplest option that fits the bead. The coder never parks for a routine choice, and writes a "Decision: <choice> because <reason>" note for each one that a reader of the diff could question. When the bead leaves a material choice open, the coder parks it with a "Spec change proposed: <change> because <evidence>" note as the newest note, so that the human can answer yes or no. The reviewer blocks a material choice that the bead does not settle and that the human did not approve.
 - If a rebase conflicts, the coder resolves the conflicts, runs the gate, writes a "Rebase conflicts resolved: <files>" note and hands the bead back as `rebased`. If a conflict needs a design decision, the coder aborts the rebase and parks the bead.
 - If the reviewer finds a blocking problem, it returns the bead to the coder once. After a second failed round, it escalates the bead to the human.
-- The human has these queues. Each queue is a `loop` state label, and `bd list --label <label>` lists it. The `loop:accept` beads are closed, so list that queue with `bd list --label loop:accept --status=closed`:
-  - `loop:merge` (`pr` mode): reviewed pull requests that wait for approval and merge. After the merge, run `bd close <id>` and `bd set-state <id> loop=done`.
-  - `loop:accept` (`local` mode): merged work that waits for acceptance. If you are satisfied, run `bd set-state <id> loop=done`. Otherwise, reopen the bead.
+- The human has these queues. Each queue is a `loop` state label, and `bd list --label <label>` lists it:
+  - `loop:merge`: reviewed pull requests that wait for approval and merge. After the merge, run `bd close <id>` and `bd set-state <id> loop=done`.
   - `loop:escalated`: unmerged work where the coder and the reviewer disagree. Read the findings and disputes, add a note with your decision, and assign the bead back to the coder. To let the reviewer judge the findings by your decision, start the note with `Decision from <human>` and assign the bead to the reviewer.
   - `loop:parked`: work that the coder cannot continue, for example a gate that fails twice, a failed push, an unclear design or a proposed spec change. Read the coder's note, fix the cause or add a note, and assign the bead back to the coder. For a "Spec change proposed:" note, add a note that approves or rejects the proposal. If its default review method cannot run, the reviewer also parks a bead. For a `Review not run:` note, fix the cause and assign the bead back to the reviewer.
   - `broken-main`: a bug bead that says `main` fails the gate. The coder files it or reuses an open one. The coder assigns it to the human and makes its own bead depend on it. The coder sets `loop=blocked` and puts its bead back to `open`. A bead with an open dependency is not ready, so the coder sleeps. When the human fixes `main` and closes the bug bead, each blocked bead becomes ready again.
-- The rule for closing a bead is that its code must be on `main`. A dependent bead becomes ready only after its blocker closes. In `pr` mode, the human closes the bead after the merge. In `local` mode, the reviewer closes it at the merge.
-- The primary checkout belongs to the human. In `pr` mode no agent runs commands in it. In `local` mode, the reviewer first makes sure that it is on `main` with no modified or staged tracked files. Then the reviewer merges there. If it is not, the reviewer sets `loop=merge-wait` and keeps the bead. The next reviewer session writes a "Review round <n> resumed for merge" note, runs the gate again and merges. `run.sh` waits for a clean primary before it starts the next reviewer session, and prints `primary checkout busy: <reason>; waiting to start <reviewer>`.
-- Bead notes are an append-only log for humans. The `loop` and `round` state tells where the bead stands. Use `bd note`, not `bd update --notes`, on a live bead. In `pr` mode the pull request comments copy the review, but the bead notes stay the record.
+- The rule for closing a bead is that its code must be on `main`. A dependent bead becomes ready only after its blocker closes. The human closes the bead after the merge.
+- The primary checkout belongs to the human. No agent runs commands in it.
+- Bead notes are an append-only log for humans. The `loop` and `round` state tells where the bead stands. Use `bd note`, not `bd update --notes`, on a live bead. The pull request comments copy the review, but the bead notes stay the record.
 - Assign a bead to the coder only after the spec ritual: "Read bead `<id>`. Settle the routine questions about the spec yourself, and write each one into the design as "Decision by the agent: <choice> because <reason>". Ask me the material questions together, each with a recommendation. Then update the bead's design field with the final spec." The reviewer reviews against the same design field.
-- The loop runs headless with `--dangerously-skip-permissions`. Keep beads small. In `local` mode, the reviewer and the gate are the only checks before `main`.
+- The loop runs headless with `--dangerously-skip-permissions`. Keep beads small.
 
 ## Add an agent
 

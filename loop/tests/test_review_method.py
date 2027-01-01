@@ -108,7 +108,7 @@ def test_the_review_summary_and_pr_comment_carry_the_finding_count():
         for line in REVIEWER.splitlines()
         if 'bd note <id> "Review summary:' in line
     ]
-    assert len(summaries) == 2, "pr mode and local mode"
+    assert len(summaries) == 1, "the pass path"
     for line in summaries:
         assert count in line, line
     passed = REVIEWER.split("## Review by <reviewer>: passed (round <n>)")[1]

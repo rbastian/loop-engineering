@@ -1,6 +1,6 @@
 """bootstrap.sh writes .loop/loop.toml and a prose-only .loop/project.md (lpe-umq.2).
 
-loop.toml gets the names, the ship mode, the GitHub account, the engines, the
+loop.toml gets the names, the GitHub account, the engines, the
 models, the bead prefix and the paths that bootstrap.sh computes. bootstrap.sh
 runs config.py check on it, and keeps an existing loop.toml.
 """
@@ -37,7 +37,7 @@ def test_bootstrap_writes_a_loop_toml_that_passes_the_check(tmp_path):
     assert check(toml).returncode == 0, check(toml).stderr
     assert tomllib.loads(toml.read_text()) == {
         "project": {"primary": str(project), "bead_prefix": "demo", "human": "Dana"},
-        "ship": {"mode": "pr", "github_account": "dana-gh"},
+        "ship": {"github_account": "dana-gh"},
         "coder": {
             "name": "Bob",
             "engine": "claude",
@@ -69,10 +69,10 @@ def test_bootstrap_stops_on_a_kept_loop_toml_that_is_not_valid(tmp_path):
     project = tmp_path / "proj"
     run_bootstrap(tmp_path, project)
     toml = project / ".loop/loop.toml"
-    toml.write_text(toml.read_text().replace('mode = "pr"', 'mode = "git"'))
+    toml.write_text(toml.read_text().replace("[ship]\n", '[ship]\nmode = "pr"\n'))
     result = run_bootstrap(tmp_path, project, check=False)
     assert result.returncode == 1
-    assert "loop.toml: ship.mode: must be pr or local (got: git)" in result.stderr
+    assert "loop.toml: ship.mode: unknown key" in result.stderr
 
 
 def test_bootstrap_writes_project_md_without_key_value_lines(tmp_path):
