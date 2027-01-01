@@ -33,6 +33,8 @@ def setup_loop(tmp_path: Path, sleep_body: str) -> dict[str, str]:
     bin_dir.mkdir()
     install_run_sh(tmp_path / ".loop")
     write_uv(bin_dir)
+    # run.sh pins ship.github_account with gh auth token.
+    write_exe(bin_dir / "gh", "echo gho_stubtoken\n")
     write_exe(bin_dir / "bd", "echo '[]'\n")
     write_exe(
         bin_dir / "sleep",

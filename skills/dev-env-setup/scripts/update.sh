@@ -133,6 +133,13 @@ if [ -f "$TOML" ]; then
     echo "$INSTALL/loop.toml exists; no migration"
 elif grep -Eq "^($LOOP_KEYS_RE)=" "$CONF"; then
     echo "==> migrate the KEY=value lines of $INSTALL/project.md to $INSTALL/loop.toml"
+    # loop.toml has no ship mode: pull requests are the only workflow. A
+    # project in any other mode must not become a pr project in silence.
+    if grep -q "^SHIP_MODE=" "$CONF" && [ "$(key_value "$CONF" SHIP_MODE)" != pr ]; then
+        echo "ERROR: $INSTALL/project.md has SHIP_MODE=$(key_value "$CONF" SHIP_MODE), but the loop now runs only in pr mode. update.sh changed nothing."
+        echo "Set up a GitHub remote, set SHIP_MODE=pr and GITHUB_ACCOUNT in $INSTALL/project.md, then run update.sh again."
+        exit 1
+    fi
     migrate_values
     if ! config_py --file "$TOML" check; then
         rm -f "$TOML"
@@ -178,8 +185,7 @@ if ! clone_clean "$LOOP_HOME"; then
     git -C "$LOOP_HOME" status --short -- loop/ | sed 's/^/  /'
 fi
 
-# The names fill the interactive section, and the ship mode picks the next
-# steps, so loop.toml must be valid. A migration checked it already.
+# The names fill the interactive section, so loop.toml must be valid. A migration checked it already.
 if [ -z "$MIGRATED" ] && ! CONFIG_ERRORS="$(config_py --file "$TOML" check 2>&1)"; then
     fail "$INSTALL/loop.toml is not valid. Fix it, then run update.sh again:"
     echo "$CONFIG_ERRORS"
@@ -336,12 +342,7 @@ if [ -z "$TRACKED" ]; then
     exit 0
 fi
 echo "update.sh committed nothing. Next:"
-if [ "$SHIP_MODE" = local ]; then
-    echo "  1. Review the diff above and commit it on main."
-    echo "  2. Reset each worktree's loop branch to main: git -C <worktree> reset --hard main"
-else
-    echo "  1. Review the diff above, commit it on a branch and open a pull request."
-    echo "  2. After the merge, pull main in the primary checkout, and reset each worktree's"
-    echo "     loop branch to main: git -C <worktree> fetch origin && git -C <worktree> reset --hard origin/main"
-fi
+echo "  1. Review the diff above, commit it on a branch and open a pull request."
+echo "  2. After the merge, pull main in the primary checkout, and reset each worktree's"
+echo "     loop branch to main: git -C <worktree> fetch origin && git -C <worktree> reset --hard origin/main"
 echo "  3. Restart the loops and the watchers."

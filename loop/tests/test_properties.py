@@ -32,9 +32,15 @@ from hypothesis import strategies as st
 
 # --- loop.toml -------------------------------------------------------------
 
-# The tests restate the four names and the three pairs of paths from the
+# The tests restate the five names and the three pairs of paths from the
 # design, rather than read them from config.py, so that they check its tables.
-NAMES = ("project.bead_prefix", "project.human", "coder.name", "reviewer.name")
+NAMES = (
+    "project.bead_prefix",
+    "project.human",
+    "ship.github_account",
+    "coder.name",
+    "reviewer.name",
+)
 ENGINES = config.ALLOWED["coder.engine"]
 
 
@@ -69,20 +75,17 @@ WHITESPACE = st.text(
 
 @st.composite
 def valid_configs(draw) -> dict[str, str]:
-    """Every key path of a loop.toml that check accepts, in both ship modes
-    and with every engine."""
+    """Every key path of a loop.toml that check accepts, with every engine."""
     coder = draw(NAME)
     reviewer = draw(NAME.filter(lambda s: s != coder))
     primary = draw(PATH)
     coder_worktree = draw(PATH.filter(lambda p: p != primary))
     reviewer_worktree = draw(PATH.filter(lambda p: p not in (primary, coder_worktree)))
-    mode = draw(st.sampled_from(config.ALLOWED["ship.mode"]))
     values = {
         "project.primary": primary,
         "project.bead_prefix": draw(NAME),
         "project.human": draw(NAME),
-        "ship.mode": mode,
-        "ship.github_account": draw(FILLED) if mode == "pr" else "",
+        "ship.github_account": draw(NAME),
         "coder.name": coder,
         "coder.worktree": coder_worktree,
         "reviewer.name": reviewer,
@@ -174,7 +177,19 @@ def test_check_reports_each_pair_of_equal_paths(values, same, data):
 def test_a_shell_reads_back_exactly_the_exported_values(values):
     words = shlex.split(config_export(values))
     pairs = dict(word.split("=", 1) for word in words)
+    assert len(pairs) == 12
+    assert "SHIP_MODE" not in pairs
     assert pairs == {name: values[path] for name, path in config.SHELL_NAMES.items()}
+
+
+# Criterion 2 of lpe-vh8.4: ship.mode is gone, whatever its value.
+SCALAR = st.one_of(VALUE, st.integers(), st.booleans())
+
+
+@given(valid_configs(), SCALAR)
+def test_any_ship_mode_is_an_unknown_key(values, mode):
+    values["ship.mode"] = mode
+    assert "loop.toml: ship.mode: unknown key" in config_errors(values)
 
 
 # --- watch.drain -----------------------------------------------------------

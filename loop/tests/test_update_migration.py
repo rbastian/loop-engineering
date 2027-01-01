@@ -5,12 +5,18 @@ form with the thirteen KEY=value lines in three bash code fences. update.sh
 writes .loop/loop.toml from them, checks it with config.py, and removes the
 lines and their empty fences from project.md. It never overwrites a
 loop.toml, and a migration that fails the check changes nothing.
+
+loop.toml has no ship mode (lpe-vh8.4): update.sh still strips the old
+SHIP_MODE line, writes no value for it, and refuses to migrate any value
+other than pr.
 """
 
 import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from _loop_toml import CONFIG_PY
 from test_update import (
@@ -49,6 +55,13 @@ def old_values(text: str) -> dict[str, str]:
     return dict(line.split("=", 1) for line in lines)
 
 
+def exported_values(text: str) -> dict[str, str]:
+    """The old values that loop.toml keeps: all but SHIP_MODE."""
+    values = old_values(text)
+    del values["SHIP_MODE"]
+    return values
+
+
 def export(toml: Path) -> dict[str, str]:
     out = subprocess.run(
         [sys.executable, str(CONFIG_PY), "--file", str(toml), "export"],
@@ -81,7 +94,7 @@ def test_migration_writes_loop_toml_and_strips_project_md(tmp_path):
     result = run_update(tmp_path, clone, project)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert export(project / ".loop/loop.toml") == old_values(text)
+    assert export(project / ".loop/loop.toml") == exported_values(text)
 
     new = (project / ".loop/project.md").read_text()
     old_lines, new_lines = text.splitlines(keepends=True), new.splitlines(keepends=True)
@@ -132,7 +145,7 @@ def test_migration_never_overwrites_a_loop_toml(tmp_path):
     toml = project / ".loop/loop.toml"
     kept = (
         f'[project]\nprimary = "{project}"\nbead_prefix = "keep"\nhuman = "Kim"\n\n'
-        '[ship]\nmode = "local"\n\n'
+        '[ship]\ngithub_account = "kim-gh"\n\n'
         f'[coder]\nname = "Kai"\nworktree = "{project}-kai"\n\n'
         f'[reviewer]\nname = "Lee"\nworktree = "{project}-lee"\n'
     )
@@ -154,12 +167,13 @@ def test_a_failed_check_after_a_migration_keeps_the_migration(tmp_path):
     result = run_update(tmp_path, clone, project)
 
     assert result.returncode == 1
-    assert export(project / ".loop/loop.toml") == old_values(text)
+    assert export(project / ".loop/loop.toml") == exported_values(text)
     assert "changed nothing after the migration: 1 check(s) failed" in result.stdout
 
 
 def test_a_migration_that_fails_the_check_changes_nothing(tmp_path):
-    text = FIXTURE.read_text().replace("SHIP_MODE=pr", "SHIP_MODE=git")
+    text = FIXTURE.read_text().replace("CODER_ENGINE=fw", "CODER_ENGINE=gemini")
+    assert text != FIXTURE.read_text()
     clone, project = old_project(tmp_path, text)
     before = snapshot(project)
 
@@ -168,5 +182,24 @@ def test_a_migration_that_fails_the_check_changes_nothing(tmp_path):
     assert result.returncode == 1
     assert snapshot(project) == before
     assert not (project / ".loop/loop.toml").exists()
-    assert "loop.toml: ship.mode: must be pr or local (got: git)" in result.stderr
+    assert "loop.toml: coder.engine: must be" in result.stderr
     assert "changed nothing" in result.stdout
+
+
+@pytest.mark.parametrize("mode", ["local", "", "git"])
+@pytest.mark.parametrize("account", ["rbastian", ""])
+def test_a_project_not_in_pr_mode_is_not_migrated(tmp_path, mode, account):
+    text = (
+        FIXTURE.read_text()
+        .replace("SHIP_MODE=pr", f"SHIP_MODE={mode}")
+        .replace("GITHUB_ACCOUNT=rbastian", f"GITHUB_ACCOUNT={account}")
+    )
+    clone, project = old_project(tmp_path, text)
+    before = snapshot(project)
+
+    result = run_update(tmp_path, clone, project)
+
+    assert result.returncode == 1
+    assert snapshot(project) == before
+    assert not (project / ".loop/loop.toml").exists()
+    assert f"ERROR: .loop/project.md has SHIP_MODE={mode}," in result.stdout

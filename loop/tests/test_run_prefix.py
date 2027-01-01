@@ -32,6 +32,8 @@ def summary_args(tmp_path: Path, prefix: str) -> list[str]:
         "esac\n",
     )
     write_exe(bin_dir / "claude", "")
+    # run.sh pins ship.github_account with gh auth token.
+    write_exe(bin_dir / "gh", "echo gho_stubtoken\n")
     # Record only the watch.py call.
     write_exe(
         bin_dir / "uv",

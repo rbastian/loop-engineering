@@ -2,10 +2,10 @@
 # Make the first commit on main and create both agent worktrees next to it:
 #   coder worktree    home branch `loop`
 #   reviewer worktree  detached HEAD at main
-# The agent names, the paths and the ship mode come from .loop/loop.toml,
+# The agent names and the paths come from .loop/loop.toml,
 # through loop/config.py of the clone. worktrees.sh checks the file first and
 # stops with the error of each key path when it is not valid.
-# In pr mode, main must also be on origin, so pull requests have a base.
+# main must also be on origin, so pull requests have a base.
 # Usage: worktrees.sh PROJECT_DIR
 # Safe to run twice: each step skips itself when its work is already done.
 set -euo pipefail
@@ -24,9 +24,9 @@ load_loop_config "$PROJECT/.loop/loop.toml" || exit 1
 
 cd "$PROJECT"
 
-if [ "$SHIP_MODE" = pr ] && ! git remote get-url origin >/dev/null 2>&1; then
-    echo "ERROR: ship mode is pr, but the repository has no origin remote"
-    echo "Hint: add one (gh repo create, or git remote add origin <url>), or set mode = \"local\" under [ship] in .loop/loop.toml."
+if ! git remote get-url origin >/dev/null 2>&1; then
+    echo "ERROR: the repository has no origin remote"
+    echo "Hint: add one (gh repo create, or git remote add origin <url>)."
     exit 1
 fi
 
@@ -44,11 +44,9 @@ else
     echo "nothing to commit"
 fi
 
-if [ "$SHIP_MODE" = pr ]; then
-    step "push main"
-    # Push only what origin lacks; never force, so a diverged main stops here.
-    git push -u origin main
-fi
+step "push main"
+# Push only what origin lacks; never force, so a diverged main stops here.
+git push -u origin main
 
 step "$CODER's worktree"
 if [ -e "$CODER_WORKTREE/.git" ]; then

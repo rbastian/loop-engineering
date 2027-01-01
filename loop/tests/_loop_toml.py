@@ -22,14 +22,14 @@ _spec = importlib.util.spec_from_file_location("loop_config", CONFIG_PY)
 config = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(config)
 
-# A valid file in local mode, so that run.sh needs no gh. Each value is
-# "table.key": value. A value of None leaves the key out.
+# A valid file. run.sh pins ship.github_account with gh, so a test of run.sh
+# puts a fake gh on PATH. Each value is "table.key": value. A value of None
+# leaves the key out.
 DEFAULTS = {
     "project.primary": "/tmp/primary",
     "project.bead_prefix": "lpe",
     "project.human": "Rob",
-    "ship.mode": "local",
-    "ship.github_account": "",
+    "ship.github_account": "tester",
     "coder.name": "Ralph",
     "coder.worktree": "/tmp/primary-ralph",
     "reviewer.name": "Alice",

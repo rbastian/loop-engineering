@@ -186,20 +186,13 @@ def test_this_repository_uses_the_filled_template():
         assert "## Interactive sessions: refine and assign" not in text
 
 
-def test_pr_mode_without_a_github_account_stops(tmp_path):
+def test_no_github_account_stops(tmp_path):
     project = tmp_path / "proj"
     result = run_bootstrap(tmp_path, project, {"LOOP_GITHUB_ACCOUNT": ""}, check=False)
     assert result.returncode == 1
     assert "LOOP_GITHUB_ACCOUNT" in result.stdout + result.stderr
     assert not (project / ".loop" / "project.md").exists()
     assert not (project / ".loop" / "loop.toml").exists()
-
-
-def test_local_mode_writes_an_empty_github_account(tmp_path):
-    project = tmp_path / "proj"
-    run_bootstrap(tmp_path, project, {"LOOP_SHIP_MODE": "local"})
-    text = (project / ".loop" / "loop.toml").read_text()
-    assert '\nmode = "local"\ngithub_account = ""\n' in text
 
 
 def test_interactive_section_has_the_remote_rule():

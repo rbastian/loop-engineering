@@ -136,6 +136,8 @@ def run_loop(tmp_path: Path, harness: Path) -> subprocess.CompletedProcess:
     scripts = {
         "bd": 'case "$1" in ready) echo \'[{"id":"demo-1"}]\' ;; *) echo "[]" ;; esac\n',
         "claude": "echo session\n",
+        # run.sh pins ship.github_account with gh auth token.
+        "gh": "echo gho_stubtoken\n",
         "sleep": '[ "$1" = 30 ] || exec /bin/sleep "$@"\n'
         'n=$(( $(cat "$SLEEP_COUNT" 2>/dev/null || echo 0) + 1 ))\n'
         'echo "$n" >"$SLEEP_COUNT"\n'
@@ -165,13 +167,10 @@ def run_loop(tmp_path: Path, harness: Path) -> subprocess.CompletedProcess:
 def loop_project(tmp_path: Path) -> tuple[Path, Path]:
     clone = make_clone(tmp_path)
     project = make_project(tmp_path, clone)
-    # The project's run.sh is the copy under test. Local mode needs no gh.
+    # The project's run.sh is the copy under test. run_loop fakes gh.
     (project / ".loop/run.sh").write_bytes(RUN_SH.read_bytes())
     (project / ".loop/run.py").write_bytes(RUN_PY.read_bytes())
-    write_loop_toml(
-        project / ".loop/loop.toml",
-        {**loop_toml_values(project), "ship.mode": "local", "ship.github_account": ""},
-    )
+    write_loop_toml(project / ".loop/loop.toml", loop_toml_values(project))
     return clone, project / ".loop"
 
 

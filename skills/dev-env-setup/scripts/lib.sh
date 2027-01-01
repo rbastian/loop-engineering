@@ -135,7 +135,7 @@ config_py() {
 }
 
 # Set the shell variables that config.py export prints (CODER, REVIEWER,
-# HUMAN, SHIP_MODE, CODER_WORKTREE and the others) from FILE, a loop.toml.
+# HUMAN, CODER_WORKTREE and the others) from FILE, a loop.toml.
 # When FILE is not valid, config.py prints each error with its key path, and
 # the function prints one more line and fails. Usage: load_loop_config FILE
 load_loop_config() {
@@ -172,7 +172,7 @@ write_loop_toml() {
     {
         toml_table project PRIMARY=primary BEAD_PREFIX=bead_prefix HUMAN=human
         echo
-        toml_table ship SHIP_MODE=mode GITHUB_ACCOUNT=github_account
+        toml_table ship GITHUB_ACCOUNT=github_account
         echo
         toml_table coder CODER=name CODER_ENGINE=engine CODER_MODEL=model CODER_WORKTREE=worktree
         echo

@@ -46,12 +46,12 @@ Optional switches (default OFF — set to any non-empty value to enable):
   LOOP_PRINT_PROMPT=1  Print the combined prompt and exit.
 
 The values come from loop.toml beside this script, through config.py beside
-it: the names, the paths, the ship mode and the GitHub account. At start,
+it: the names, the paths and the GitHub account. At start,
 run.py checks the file and stops with the error of each key path when it is
 not valid. Every prompt ends with the Roles and paths block that config.py
 roles prints, under the overlay.
 
-GitHub account (pr mode only, when loop.toml says ship.mode = "pr"):
+GitHub account:
   ship.github_account in loop.toml names the account that the agents use.
   At start, run.py gets that account's token with gh auth token --user and
   exports it as GH_TOKEN for every session, whichever gh account is active.
@@ -679,7 +679,7 @@ class Loop:
 
         self.print_startup_block()
 
-    # In pr mode the agents act as one GitHub account: ship.github_account in
+    # The agents act as one GitHub account: ship.github_account in
     # loop.toml. The account that gh has active when the loop starts must not
     # decide it, so pin that account's token as GH_TOKEN for every session. gh
     # uses it, and so does git over HTTPS through gh's credential helper. An
@@ -687,8 +687,6 @@ class Loop:
     # the same account. Every failure stops the loop before the first session.
     # Never print the token.
     def pin_github_account(self) -> None:
-        if self.values["SHIP_MODE"] != "pr":
-            return
         account = self.values["GITHUB_ACCOUNT"]
         code, token = capture(
             ["gh", "auth", "token", "--user", account], stderr=subprocess.DEVNULL
@@ -782,9 +780,7 @@ class Loop:
     # The configuration, once, after every startup check passed. Never a
     # token.
     def print_startup_block(self) -> None:
-        ship = self.values["SHIP_MODE"]
-        if ship == "pr":
-            ship = f"pr, as {self.values['GITHUB_ACCOUNT']}"
+        ship = f"pr, as {self.values['GITHUB_ACCOUNT']}"
         prompt = "no overlay"
         if self.overlay_file:
             prompt = self.show_path(self.overlay_file)
@@ -834,33 +830,6 @@ class Loop:
             stderr=subprocess.DEVNULL,
         )
         return json_ids(out)
-
-    # In local mode the reviewer merges into the primary checkout, and
-    # REVIEWER.md exits without a merge when the primary is not on main or has
-    # modified or staged tracked files outside .beads/. Starting a session
-    # then only burns money, so the loop waits. Returns the reason when busy,
-    # and None when the reviewer may run (also for the coder and in pr mode).
-    def primary_busy_reason(self) -> str | None:
-        if self.values["SHIP_MODE"] != "local":
-            return None
-        if self.agent != self.values["REVIEWER"]:
-            return None
-        primary = self.values["PRIMARY"]
-        code, branch = capture(
-            ["git", "-C", primary, "rev-parse", "--abbrev-ref", "HEAD"],
-            stderr=subprocess.DEVNULL,
-        )
-        if code != 0:
-            branch = "?"
-        if branch != "main":
-            return f"on {branch}"
-        _, status = capture(
-            ["git", "-C", primary, "status", "--porcelain", "--untracked-files=no"],
-            stderr=subprocess.DEVNULL,
-        )
-        if any(line and ".beads/" not in line for line in status.split("\n")):
-            return "modified tracked files"
-        return None
 
     # Append the finished session's cost to its bead. The agent cannot do
     # this: the cost arrives in the closing event, after the agent has exited.
@@ -1034,9 +1003,6 @@ class Loop:
         return prompt + "\n\n" + self.roles_block
 
     def loop(self) -> None:
-        # The busy reason printed last, so a wait prints its reason once, not
-        # every 30s.
-        last_busy = None
         agent = self.agent
         while True:
             check_stop()
@@ -1059,17 +1025,6 @@ class Loop:
                 say(f"No beads for {agent}. Zzzzzz...")
                 pause(30)
                 continue
-
-            # After the bead counts, so that "No beads" still prints with no
-            # work.
-            busy = self.primary_busy_reason()
-            if busy is not None:
-                if busy != last_busy:
-                    say(f"primary checkout busy: {busy}; waiting to start {agent}")
-                    last_busy = busy
-                pause(30)
-                continue
-            last_busy = None
 
             if in_progress > 0:
                 say("In-progress beads (claimed, not finished):")

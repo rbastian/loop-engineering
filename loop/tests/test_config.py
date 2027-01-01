@@ -21,7 +21,6 @@ NAMES = [
     "PRIMARY",
     "BEAD_PREFIX",
     "HUMAN",
-    "SHIP_MODE",
     "GITHUB_ACCOUNT",
     "CODER",
     "CODER_ENGINE",
@@ -40,7 +39,6 @@ bead_prefix = "lpe"
 human = "Rob Bastian"
 
 [ship]
-mode = "pr"
 github_account = "rbastian"
 
 [coder]
@@ -63,7 +61,7 @@ bead_prefix = "lpe"
 human = "Rob Bastian"
 
 [ship]
-mode = "local"
+github_account = "rbastian"
 
 [coder]
 name = "Ralph"
@@ -168,7 +166,7 @@ def test_unknown_key(tmp_path):
         ('primary = "/work/project"', "project.primary"),
         ('bead_prefix = "lpe"', "project.bead_prefix"),
         ('human = "Rob Bastian"', "project.human"),
-        ('mode = "pr"', "ship.mode"),
+        ('github_account = "rbastian"', "ship.github_account"),
         ('name = "Ralph"', "coder.name"),
         ('worktree = "/work/project-ralph"', "coder.worktree"),
         ('name = "Alice"', "reviewer.name"),
@@ -217,11 +215,10 @@ def test_any_engine_combination_is_valid(tmp_path, coder_engine, reviewer_engine
     assert loaded["reviewer"]["engine"] == reviewer_engine
 
 
-def test_ship_mode_outside_allowed_values(tmp_path):
-    text = VALID.replace('mode = "pr"', 'mode = "push"')
-    assert "loop.toml: ship.mode: must be pr or local (got: push)" in errors_for(
-        tmp_path, text
-    )
+@pytest.mark.parametrize("mode", ['"pr"', '"local"', "1", "true"])
+def test_ship_mode_is_an_unknown_key(tmp_path, mode):
+    text = VALID.replace("[ship]\n", f"[ship]\nmode = {mode}\n")
+    assert errors_for(tmp_path, text) == ["loop.toml: ship.mode: unknown key"]
 
 
 def test_template_placeholder(tmp_path):
@@ -263,25 +260,6 @@ def test_freehand_is_allowed_for_both_roles(tmp_path):
     assert loaded["reviewer"]["engine"] == "freehand"
 
 
-@pytest.mark.parametrize("account", ['github_account = ""', None])
-def test_pr_mode_needs_a_github_account(tmp_path, account):
-    old = 'github_account = "rbastian"'
-    text = VALID.replace(old, account) if account else VALID.replace(old + "\n", "")
-    assert errors_for(tmp_path, text) == [
-        "loop.toml: ship.github_account: must be set in pr mode"
-    ]
-
-
-def test_local_mode_rejects_a_github_account(tmp_path):
-    text = VALID.replace('mode = "pr"', 'mode = "local"')
-    assert errors_for(tmp_path, text) == [
-        "loop.toml: ship.github_account: must be empty in local mode (got: rbastian)"
-    ]
-
-
-def test_local_mode_accepts_an_empty_github_account(tmp_path):
-    text = MINIMAL.replace('mode = "local"', 'mode = "local"\ngithub_account = ""')
-    config.load(write(tmp_path, text))
 
 
 @pytest.mark.parametrize(
@@ -311,6 +289,12 @@ def test_coder_and_reviewer_names_must_differ(tmp_path):
     [
         ('bead_prefix = "lpe"', 'bead_prefix = ""', "project.bead_prefix"),
         ('human = "Rob Bastian"', 'human = " \\t"', "project.human"),
+        ('github_account = "rbastian"', 'github_account = ""', "ship.github_account"),
+        (
+            'github_account = "rbastian"',
+            'github_account = " "',
+            "ship.github_account",
+        ),
         ('name = "Ralph"', 'name = ""', "coder.name"),
         ('name = "Alice"', 'name = "  "', "reviewer.name"),
     ],
@@ -427,12 +411,12 @@ def test_one_run_reports_several_errors(tmp_path):
 
 def test_check_prints_all_the_errors(tmp_path):
     text = VALID.replace('engine = "claude"', 'engine = "gemini"').replace(
-        'mode = "pr"', 'mode = "push"'
+        'github_account = "rbastian"', 'github_account = ""'
     )
     result = run(write(tmp_path, text), "check")
     assert result.returncode == 1
     assert result.stderr.splitlines() == [
-        "loop.toml: ship.mode: must be pr or local (got: push)",
+        "loop.toml: ship.github_account: must not be empty",
         "loop.toml: coder.engine: must be claude, codex, fw, agy or freehand (got: gemini)",
     ]
 
@@ -490,7 +474,6 @@ def test_get_prints_a_value(tmp_path):
         ("coder.model", ""),
         ("reviewer.engine", "claude"),
         ("reviewer.model", ""),
-        ("ship.github_account", ""),
     ],
 )
 def test_get_applies_defaults(tmp_path, key, value):
@@ -510,7 +493,7 @@ def test_get_unknown_key_exits_1(tmp_path, key):
 # Criterion 5: export, with eval in bash 3.2.
 
 
-def test_export_prints_the_thirteen_names_in_order(tmp_path):
+def test_export_prints_the_twelve_names_in_order(tmp_path):
     result = run(write(tmp_path, VALID), "export")
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
@@ -579,7 +562,7 @@ def test_load_returns_defaults(tmp_path):
             "bead_prefix": "lpe",
             "human": "Rob Bastian",
         },
-        "ship": {"mode": "local", "github_account": ""},
+        "ship": {"github_account": "rbastian"},
         "coder": {
             "name": "Ralph",
             "engine": "claude",
@@ -596,12 +579,12 @@ def test_load_returns_defaults(tmp_path):
 
 
 def test_load_raises_config_error_with_the_error_list(tmp_path):
-    text = VALID.replace('mode = "pr"', 'mode = "push"') + "[extra]\n"
+    text = VALID.replace("[ship]\n", '[ship]\nmode = "pr"\n') + "[extra]\n"
     with pytest.raises(config.ConfigError) as info:
         config.load(write(tmp_path, text))
     assert info.value.errors == [
         "loop.toml: extra: unknown table",
-        "loop.toml: ship.mode: must be pr or local (got: push)",
+        "loop.toml: ship.mode: unknown key",
     ]
     assert str(info.value) == "\n".join(info.value.errors)
 
