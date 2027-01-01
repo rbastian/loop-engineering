@@ -87,8 +87,6 @@ def test_the_agent_gets_the_environment_of_run_sh(tmp_path, ship):
         {
             "MY_SETTING": "kept as it is",
             "TMPDIR": str(tmp_path),
-            "TELEGRAM_BOT_TOKEN": "123:secret",
-            "TELEGRAM_CHAT_ID": "42",
         }
     )
 
@@ -96,7 +94,7 @@ def test_the_agent_gets_the_environment_of_run_sh(tmp_path, ship):
 
     assert "claude exited with 0" in result.stdout, result.stdout + result.stderr
     got = env_of(tmp_path / "agent.env")
-    expected = {k: v for k, v in env.items() if not k.startswith("TELEGRAM_")}
+    expected = dict(env)
     expected.update(LOOP_ENGINE="claude", BEADS_ACTOR="Ralph")
     if ship == "pr":
         expected["GH_TOKEN"] = "gho_token42"

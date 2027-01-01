@@ -564,8 +564,6 @@ def test_the_list_names_every_harness_file_and_itself():
             "run.sh",
             "run.py",
             "watch.py",
-            "notify.py",
-            "reply.py",
             "prices.json",
             "metrics.py",
             "CODER.md",
@@ -588,10 +586,10 @@ def test_the_list_names_every_harness_file_and_itself():
 
 
 def test_installs_a_listed_file_that_dot_loop_lacks(tmp_path):
-    """An install from before lpe-gas has no notify.py, reply.py or list."""
+    """update.sh installs each listed file that .loop/ lacks."""
     clone = make_clone(tmp_path)
     project = make_project(tmp_path, clone)
-    for f in ("notify.py", "reply.py", "harness-files"):
+    for f in ("config.py", "watch.py", "harness-files"):
         (project / ".loop" / f).unlink()
     commit_all(project, "an install from before the list")
 
@@ -648,14 +646,14 @@ def test_update_installs_the_watcher_package_and_the_watcher_runs(tmp_path):
 def test_refreshes_a_listed_file_that_changed_in_the_clone(tmp_path):
     clone = make_clone(tmp_path)
     project = make_project(tmp_path, clone)
-    notify = clone / "loop/notify.py"
-    notify.write_text(notify.read_text() + "# newer\n")
-    commit_all(clone, "newer notify.py")
+    watch = clone / "loop/watch.py"
+    watch.write_text(watch.read_text() + "# newer\n")
+    commit_all(clone, "newer watch.py")
 
     result = run_update(tmp_path, clone, project)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (project / ".loop/notify.py").read_bytes() == notify.read_bytes()
+    assert (project / ".loop/watch.py").read_bytes() == watch.read_bytes()
 
 
 def add_listed_file(clone: Path, name: str = "extra.sh") -> None:

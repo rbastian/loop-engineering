@@ -1,5 +1,4 @@
-"""The reviewer resumes an escalated bead from a decision, and the docs describe
-the Telegram reply reader (lpe-kri)."""
+"""The reviewer resumes an escalated bead from a decision (lpe-kri)."""
 
 import re
 from pathlib import Path
@@ -9,7 +8,6 @@ from test_review_method import LOOP_README, REVIEWER, section
 LOOP = Path(__file__).parents[1]
 ROOT = LOOP.parent
 README = (ROOT / "README.md").read_text()
-SKILL = (ROOT / "skills/dev-env-setup/SKILL.md").read_text()
 
 
 def phase0_routes() -> list[str]:
@@ -75,15 +73,6 @@ def test_the_state_tables_and_round_rules_agree():
     assert "assign back to the coder or the reviewer" in README
 
 
-def test_the_docs_describe_the_reply_reader():
-    for text in (LOOP_README, SKILL):
-        assert "uv run .loop/reply.py" in text
-        assert "24 hours" in text
-        assert "one reader" in text.lower()
-        assert "It reads no replies." not in text
-    assert "`reply.py`" in LOOP_README
-
-
 # lpe-qqv: no note that the reviewer writes starts with the human's decision prefix.
 
 
@@ -94,10 +83,3 @@ def test_no_reviewer_note_starts_with_the_decision_prefix():
     routed = "Routed to $CODER: the decision from $HUMAN needs code changes"
     assert REVIEWER.count(routed) == 2
     assert "needs code changes: routed to" not in REVIEWER + LOOP_README
-
-
-def test_the_docs_say_replies_work_only_in_the_private_chat():
-    replies = section(LOOP_README, "Telegram replies")
-    assert "only in the private chat with the bot" in replies
-    assert "from.id" in replies
-    assert "Group chats" in replies

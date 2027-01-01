@@ -32,7 +32,7 @@ def summary_args(tmp_path: Path, prefix: str) -> list[str]:
         "esac\n",
     )
     write_exe(bin_dir / "claude", "")
-    # run.sh also calls notify.py through uv; record only the watch.py call.
+    # Record only the watch.py call.
     write_exe(
         bin_dir / "uv",
         uv_body(

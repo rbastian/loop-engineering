@@ -100,7 +100,6 @@ def test_the_proposal_path_parks_with_the_proposal_as_the_last_note():
         rule,
         [PROPOSAL_NOTE, PROPOSAL_STATE, 'bd update <id> --assignee="$HUMAN"'],
     )
-    assert "notify.py" in rule
     assert "last note" in rule
 
 

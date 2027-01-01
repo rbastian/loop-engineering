@@ -5,12 +5,12 @@
 #   PROMPT_FILE — prompt file path, relative to cwd (default: CODER.md)
 #
 # This launcher starts run.py beside it through uv. run.py holds the loop, and
-# its docstring describes the LOOP_* variables, loop.toml, the Telegram
-# messages and the GitHub account. uv passes INT, TERM and HUP to run.py and
+# its docstring describes the LOOP_* variables, loop.toml and the GitHub
+# account. uv passes INT, TERM and HUP to run.py and
 # returns its exit code, so the launcher needs no signal code.
 set -euo pipefail
 
-# run.py, watch.py, notify.py and config.py sit beside this script, in the
+# run.py, watch.py and config.py sit beside this script, in the
 # primary checkout's .loop/ folder.
 HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
