@@ -353,7 +353,7 @@ bd update <id> --assignee="$HUMAN"
 git checkout --detach main
 ```
 
-Do not write a `Review round <n> failed:` note, so that `metrics.py` does not count a sound departure as a review return. Do not change the round. Status stays `in_progress`, the bead is unmerged, `main` is untouched. EXIT.
+Do not write a `Review round <n> failed:` note, so that a sound departure is not counted as a review return. Do not change the round. Status stays `in_progress`, the bead is unmerged, `main` is untouched. EXIT.
 
 #### Review not run → park to the human
 
