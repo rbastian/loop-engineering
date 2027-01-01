@@ -59,10 +59,11 @@ from pathlib import Path
 from typing import NoReturn
 
 from loop import config, resources
+from loop.watcher.core import label
 
 ROLE_FILES = {"coder": "CODER.md", "reviewer": "REVIEWER.md"}
 
-ENGINES = ("claude", "codex", "fw", "agy", "freehand")
+ENGINES = config.ALLOWED["coder.engine"]
 
 # The model of the claude engine when neither LOOP_MODEL nor loop.toml gives one.
 CLAUDE_MODELS = {"coder": "claude-opus-5-5", "reviewer": "claude-sonnet-5-5"}
@@ -228,7 +229,7 @@ def resolve_engine_model(
     engine = env_engine or role_engine
     if engine not in ENGINES:
         raise ResolveError(
-            f"ERROR: LOOP_ENGINE must be claude, codex, fw, agy or freehand (got: {engine})"
+            f"ERROR: LOOP_ENGINE must be {', '.join(ENGINES[:-1])} or {ENGINES[-1]} (got: {engine})"
         )
     model = env_model or (role_model if engine == role_engine else "")
     if model:
@@ -285,17 +286,6 @@ def freehand_provider_args(model: str) -> tuple[list[str], str]:
     die(
         f"ERROR: LOOP_ENGINE=freehand cannot choose a provider for model {model}; use a claude-*, gpt-* or gemini-* model"
     )
-
-
-# Where a session runs, in the form of the watcher's session label:
-# <harness>[@<provider>]/<model>.
-def harness_label(engine: str, model: str) -> str:
-    harness = {"claude": "cc", "fw": "cc@fw", "freehand": "fh"}.get(engine, engine)
-    if model:
-        return f"{harness}/{model}"
-    if engine in ("codex", "agy"):
-        return f"{harness}/{engine} default"
-    return f"{harness}/?"
 
 
 def logical_cwd() -> str:
@@ -560,11 +550,9 @@ class Loop:
         except ResolveError as error:
             die(str(error))
         self.freehand_args: list[str] = []
-        self.freehand_key_env = ""
+        key_env = ""
         if self.engine == "freehand":
-            self.freehand_args, self.freehand_key_env = freehand_provider_args(
-                self.model
-            )
+            self.freehand_args, key_env = freehand_provider_args(self.model)
 
         limit = duration_seconds(self.session_timeout)
         if limit is None:
@@ -625,15 +613,15 @@ class Loop:
 
         # Freehand reads the Anthropic and OpenAI credentials that freehand
         # login stored. Only Gemini needs a key in the environment
-        # (freehand_key_env). No model is called here.
+        # (key_env). No model is called here.
         if self.engine == "freehand":
             if not command_v("freehand"):
                 die(
                     "ERROR: LOOP_ENGINE=freehand needs freehand on PATH (install it with: uv tool install freehand-ai)"
                 )
-            if self.freehand_key_env and not env.get(self.freehand_key_env):
+            if key_env and not env.get(key_env):
                 die(
-                    f"ERROR: LOOP_ENGINE=freehand with model {self.model} needs {self.freehand_key_env} in the environment"
+                    f"ERROR: LOOP_ENGINE=freehand with model {self.model} needs {key_env} in the environment"
                 )
 
         self.stream_log = bool(env.get("LOOP_STREAM_LOG"))
@@ -647,7 +635,7 @@ class Loop:
 
         self.pin_github_account()
 
-        self.label = harness_label(self.engine, self.model)
+        self.label = label(self.engine, self.model)
 
         self.print_startup_block()
 

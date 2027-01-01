@@ -8,6 +8,7 @@ to the real clock. The agent names are test-a and test-b, never the names of
 the live loops.
 """
 
+import contextlib
 import errno
 import importlib.metadata
 import io
@@ -32,7 +33,7 @@ from ._loop_toml import toml_text
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
-ENGINES = ("claude", "codex", "fw", "agy", "freehand")
+ENGINES = loop_run.ENGINES
 
 
 def write_exe(path: Path, body: str) -> None:
@@ -42,7 +43,7 @@ def write_exe(path: Path, body: str) -> None:
 
 def make_project(path: Path, **values: str | None) -> Path:
     """A primary checkout with a valid .loop/loop.toml and no project.md."""
-    (path / ".loop").mkdir(parents=True)
+    (path / ".loop").mkdir(parents=True, exist_ok=True)
     (path / ".loop/loop.toml").write_text(
         toml_text(
             {
@@ -76,7 +77,7 @@ def setup_loop(tmp_path: Path, agent_body: str = "exit 0\n", agent="claude"):
     write_exe(
         bin_dir / "sleep",
         'if [ "$1" = 5 ]; then\n'
-        '  : >"$WORK/watchdog-paused"\n'
+        "  exec /bin/sleep 0.1\n"
         "fi\n"
         'if [ "$1" = 30 ]; then\n'
         "  kill -TERM $PPID\n"
@@ -210,44 +211,35 @@ def git(*args: str, cwd: Path) -> None:
     )
 
 
-def test_a_worktree_finds_the_primary_loop_toml(tmp_path):
+def primary_with_worktree(tmp_path: Path, **values: str) -> Path:
+    """A git repository with a .loop/loop.toml, and a worktree of it at wt/.
+    Returns the resolved primary checkout."""
     primary = tmp_path / "primary"
     primary.mkdir()
     git("init", "-q", cwd=primary)
     git("commit", "-q", "--allow-empty", "-m", "init", cwd=primary)
     git("worktree", "add", "-q", str(tmp_path / "wt"), cwd=primary)
-    make_project_in = primary.resolve()
-    (primary / ".loop").mkdir()
-    (primary / ".loop/loop.toml").write_text(
-        toml_text({"project.primary": str(make_project_in), "coder.name": "test-a"})
-    )
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": str(tmp_path),
-        "LOOP_PRINT_PROMPT": "1",
-        "LOOP_OVERLAY": "none",
-    }
-    result = run_loop(
-        [sys.executable, "-m", "loop.cli", "run", "coder"], env, tmp_path / "wt"
-    )
+    return make_project(primary.resolve(), **values)
+
+
+PRINT_ENV = {"LOOP_PRINT_PROMPT": "1", "LOOP_OVERLAY": "none"}
+LOOP_RUN_CODER = [sys.executable, "-m", "loop.cli", "run", "coder"]
+
+
+def test_a_worktree_finds_the_primary_loop_toml(tmp_path):
+    primary = primary_with_worktree(tmp_path)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), **PRINT_ENV}
+    result = run_loop(LOOP_RUN_CODER, env, tmp_path / "wt")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"PRIMARY={make_project_in}\n" in result.stdout
+    assert f"PRIMARY={primary}\n" in result.stdout
 
 
 def test_project_may_name_a_worktree_of_the_primary(tmp_path):
-    primary = tmp_path / "primary"
-    primary.mkdir()
-    git("init", "-q", cwd=primary)
-    git("commit", "-q", "--allow-empty", "-m", "init", cwd=primary)
-    git("worktree", "add", "-q", str(tmp_path / "wt"), cwd=primary)
-    make_project(primary.resolve() / "unused")  # an unrelated .loop, ignored
-    (primary / ".loop").mkdir()
-    (primary / ".loop/loop.toml").write_text(
-        toml_text({"project.primary": str(primary.resolve()), "coder.name": "x-1"})
+    primary_with_worktree(tmp_path, **{"coder.name": "x-1"})
+    env = {"PATH": os.environ["PATH"], **PRINT_ENV}
+    result = run_loop(
+        [*LOOP_RUN_CODER, "--project", str(tmp_path / "wt")], env, tmp_path
     )
-    env = {"PATH": os.environ["PATH"], "LOOP_PRINT_PROMPT": "1", "LOOP_OVERLAY": "none"}
-    cmd = [sys.executable, "-m", "loop.cli", "run", "coder"]
-    result = run_loop([*cmd, "--project", str(tmp_path / "wt")], env, tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "CODER=x-1\n" in result.stdout
 
@@ -257,7 +249,7 @@ def test_outside_a_git_repository_the_loop_exits_1_without_a_traceback(tmp_path)
         "PATH": os.environ["PATH"],
         "GIT_CEILING_DIRECTORIES": str(tmp_path.parent),
     }
-    result = run_loop([sys.executable, "-m", "loop.cli", "run", "coder"], env, tmp_path)
+    result = run_loop(LOOP_RUN_CODER, env, tmp_path)
     assert result.returncode == 1
     assert "ERROR: not inside a git repository" in result.stdout + result.stderr
     assert "Traceback" not in result.stderr
@@ -713,10 +705,10 @@ def test_an_https_origin_needs_no_ssh_check(tmp_path):
 
 def test_the_watchdog_stops_a_session_that_runs_too_long(tmp_path):
     env = setup_loop(tmp_path, "exec /bin/sleep 300\n")
-    env["LOOP_SESSION_TIMEOUT"] = "2s"
+    env["LOOP_SESSION_TIMEOUT"] = "1s"
     start = time.monotonic()
     result = run_loop(loop_cmd(tmp_path), env, tmp_path)
-    assert "claude session timed out after 2s" in result.stdout, result.stderr
+    assert "claude session timed out after 1s" in result.stdout, result.stderr
     assert time.monotonic() - start < 10
     assert not alive(int((tmp_path / "agent.pid").read_text()))
 
@@ -757,7 +749,7 @@ def test_the_limit_ends_a_session_whose_stdout_a_setsid_child_holds(tmp_path, ag
     env.update(
         LOOP_STREAM_LOG="1",
         LOOP_LOG_DIR=str(tmp_path / "logs"),
-        LOOP_SESSION_TIMEOUT="2s",
+        LOOP_SESSION_TIMEOUT="1s",
     )
     try:
         result = run_loop(loop_cmd(tmp_path), env, tmp_path)
@@ -768,7 +760,7 @@ def test_the_limit_ends_a_session_whose_stdout_a_setsid_child_holds(tmp_path, ag
                 os.kill(int(orphan.read_text()), signal.SIGKILL)
             except ProcessLookupError:
                 pass
-    assert "claude session timed out after 2s\n" in result.stdout, result.stderr
+    assert "claude session timed out after 1s\n" in result.stdout, result.stderr
     assert result.returncode == 143
 
 
@@ -803,11 +795,13 @@ def test_an_invalid_timeout_stops_the_loop(tmp_path):
 def test_signals_stop_the_session_group_with_their_code(tmp_path, signum, code, group):
     env = setup_loop(
         tmp_path,
-        "perl -e '$SIG{INT} = \"DEFAULT\"; sleep 300' &\nexec /bin/sleep 301\n",
+        'perl -e \'$SIG{INT} = "DEFAULT";'
+        ' open F, ">$ENV{WORK}/perl.ready"; close F; sleep 300\' &\n'
+        "exec /bin/sleep 301\n",
     )
     proc = start_loop(loop_cmd(tmp_path), env, tmp_path)
     try:
-        wait_for(tmp_path / "agent.pid")
+        wait_for(tmp_path / "perl.ready")
         session = int((tmp_path / "agent.pid").read_text())
         # Ctrl-C reaches the loop's group, not the session's own group.
         if group:
@@ -937,54 +931,50 @@ def test_the_startup_block_names_a_local_prompt(tmp_path):
 # --- AC4: the cost note ---------------------------------------------------
 
 
-def test_the_cost_note_is_written_in_process(tmp_path, monkeypatch, capsys):
+COST_LOOP = SimpleNamespace(agent="Ralph", values={"BEAD_PREFIX": "lpe"})
+
+
+@pytest.fixture
+def fake_bd(tmp_path, monkeypatch) -> Path:
+    """A bd and a uv on PATH that record their calls. Returns bd.calls."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     write_exe(bin_dir / "bd", 'printf "%s\\n" "$*" >>"$WORK/bd.calls"\n')
     write_exe(bin_dir / "uv", ': >"$WORK/uv.called"\nexit 1\n')
     monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
     monkeypatch.setenv("WORK", str(tmp_path))
-    loop = SimpleNamespace(agent="Ralph", values={"BEAD_PREFIX": "lpe"})
+    return tmp_path / "bd.calls"
 
-    loop_run.Loop.record_cost(loop, str(FIXTURES / "claude.jsonl"), [])
+
+def test_the_cost_note_is_written_in_process(tmp_path, fake_bd, capsys):
+    loop_run.Loop.record_cost(COST_LOOP, str(FIXTURES / "claude.jsonl"), [])
 
     note = (
         "Session cost: Ralph, cc/claude-opus-5-5, $1.23 est., 7m05s wall, 9 turns,"
         " 2.4k out, 0.3k think, 17k ctx"
     )
-    assert (tmp_path / "bd.calls").read_text() == f"note lpe-abc {note}\n"
+    assert fake_bd.read_text() == f"note lpe-abc {note}\n"
     assert not (tmp_path / "uv.called").exists()
     assert f"Cost note on lpe-abc: {note}" in capsys.readouterr().out
 
 
-def test_the_cost_note_falls_back_to_the_one_held_bead(tmp_path, monkeypatch):
-    log = tmp_path / "s.jsonl"
-    # A claude log that names no bead: every Bash command is dropped.
-    lines = (FIXTURES / "claude.jsonl").read_text().splitlines()
-    log.write_text("\n".join(x for x in lines if "lpe-" not in x) + "\n")
-    summary = loop_run_summary(log)
-    assume_note = summary["note"] is not None and summary["bead"] is None
-    if not assume_note:
-        pytest.skip("the fixture names its bead outside Bash commands")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    write_exe(bin_dir / "bd", 'printf "%s\\n" "$*" >>"$WORK/bd.calls"\n')
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
-    monkeypatch.setenv("WORK", str(tmp_path))
-    loop = SimpleNamespace(agent="Ralph", values={"BEAD_PREFIX": "lpe"})
-
-    loop_run.Loop.record_cost(loop, str(log), ["lpe-held"])
-    assert (tmp_path / "bd.calls").read_text().startswith("note lpe-held ")
-
-    (tmp_path / "bd.calls").unlink()
-    loop_run.Loop.record_cost(loop, str(log), ["lpe-a", "lpe-b"])
-    assert not (tmp_path / "bd.calls").exists()
-
-
-def loop_run_summary(log: Path) -> dict:
+def test_the_cost_note_falls_back_to_the_one_held_bead(tmp_path, fake_bd):
     from loop.watcher.summary import summarize
 
-    return summarize(log, "Ralph", prefix="lpe")
+    log = tmp_path / "s.jsonl"
+    # A claude log that names no bead: every line that names one is dropped.
+    lines = (FIXTURES / "claude.jsonl").read_text().splitlines()
+    log.write_text("\n".join(x for x in lines if "lpe-" not in x) + "\n")
+    summary = summarize(log, "Ralph", prefix="lpe")
+    assert summary["note"] is not None
+    assert summary["bead"] is None
+
+    loop_run.Loop.record_cost(COST_LOOP, str(log), ["lpe-held"])
+    assert fake_bd.read_text().startswith("note lpe-held ")
+
+    fake_bd.unlink()
+    loop_run.Loop.record_cost(COST_LOOP, str(log), ["lpe-a", "lpe-b"])
+    assert not fake_bd.exists()
 
 
 def test_a_summary_that_raises_only_warns(tmp_path, monkeypatch, capsys):
@@ -994,8 +984,7 @@ def test_a_summary_that_raises_only_warns(tmp_path, monkeypatch, capsys):
         raise RuntimeError("bad log")
 
     monkeypatch.setattr(summary, "summarize", boom)
-    loop = SimpleNamespace(agent="Ralph", values={"BEAD_PREFIX": "lpe"})
-    loop_run.Loop.record_cost(loop, str(tmp_path / "s.jsonl"), ["lpe-x"])
+    loop_run.Loop.record_cost(COST_LOOP, str(tmp_path / "s.jsonl"), ["lpe-x"])
     assert "WARNING:" in capsys.readouterr().out
 
 
@@ -1060,12 +1049,8 @@ class Breaks(io.BytesIO):
 def test_copy_output_copies_every_byte_to_every_working_sink(chunks, breaks_at):
     good, other, broken = io.BytesIO(), io.BytesIO(), Breaks(breaks_at)
     stderr = io.StringIO()
-    real = sys.stderr
-    sys.stderr = stderr
-    try:
+    with contextlib.redirect_stderr(stderr):
         loop_run.copy_output(Chunks(chunks), [good, broken, other])
-    finally:
-        sys.stderr = real
     data = b"".join(chunks)
     assert good.getvalue() == data
     assert other.getvalue() == data
