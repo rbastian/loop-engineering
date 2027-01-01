@@ -6,9 +6,10 @@ the totals of one log and `Watcher` the state of one watcher process: the
 session it follows, the cost table that outlives each log, the bead prefix.
 Neither keeps anything at module level, so two watchers in one process do not
 mix. The screen is watcher/render.py's, and the bd lookup of a bead's title is
-the caller's `title_of`. The end of the file reads a log a line at a time for
-watch.py: `catch_up`, `drain` and `pump` hand each line to a callback, and
-`replay` and `follow` feed those lines to a Watcher and a duck-typed renderer.
+the caller's `title_of`. The end of the file holds the two names of watch.py's
+command line that the tests share, and reads a log a line at a time for it:
+`catch_up`, `drain` and `pump` hand each line to a callback, and `replay` and
+`follow` feed those lines to a Watcher and a duck-typed renderer.
 """
 
 import json
@@ -679,9 +680,8 @@ class Watcher:
                     self.costs.pop(session.name, None)
 
 
-# --- reading a log a line at a time ------------------------------------------
+# --- the command line's names ------------------------------------------------
 
-POLL_SECONDS = 0.4
 PREFIX_WARNING = (
     "watch: no --prefix given, so bead names can be wrong;"
     " pass --prefix with the project's bead prefix"
@@ -704,6 +704,11 @@ def agent_name(log_dir: Path) -> str:
     if loop in ("", "loop", log_dir.name):
         return "Ralph"
     return loop.capitalize()
+
+
+# --- reading a log a line at a time ------------------------------------------
+
+POLL_SECONDS = 0.4
 
 
 def catch_up(fp, on_line: Callable[[str], Any]) -> str:
@@ -787,6 +792,13 @@ def follow(
     Each target gets its own session, so a watcher left running through a
     `current.jsonl` rollover reports the log it is watching now.
     """
+
+    def show(line: str) -> None:
+        watcher.feed(line, renderer=renderer)
+
+    def count(line: str) -> None:
+        watcher.feed(line, show=False)
+
     while True:
         target = path_of()
         if target is None:
@@ -799,17 +811,11 @@ def follow(
         renderer.flush_pending()  # the previous log's held line, under its own clock
         watcher.open_log(target.name)
         with open(target, encoding="utf-8", errors="replace") as fp:
-            buffer = (
-                ""
-                if from_start
-                else catch_up(fp, lambda line: watcher.feed(line, show=False))
-            )
+            buffer = "" if from_start else catch_up(fp, count)
             renderer.announce(watcher.session)
             renderer.warn_no_reporter(watcher.session)
             while path_of() == target:
-                buffer = drain(
-                    fp, buffer, lambda line: watcher.feed(line, renderer=renderer)
-                )
+                buffer = drain(fp, buffer, show)
                 renderer.status_tick(watcher.session)
                 renderer.pinned.tick()
                 time.sleep(POLL_SECONDS)

@@ -1,8 +1,8 @@
 """What the watcher tests share: session logs of each engine, and helpers.
 
-The tests of watch.py moved out of one file into one file per part of the
-watcher (lpe-4fx.9). The logs they build and the commands that name a bead
-are here, so that each test file reads the same session the same way. The
+Each watcher test file tests one part of the watcher. The logs they build
+and the commands that name a bead are here, so that every file reads the
+same session the same way. The
 fixtures (a Watcher, its Renderer, a --tui screen, the environment of
 watch.main) are in conftest.py.
 """
@@ -20,14 +20,9 @@ from watcher.render import Renderer
 ROOT = Path(__file__).resolve().parents[1]
 
 STARTED = "2026-10-02T16:43:18.793Z"
-
-
+# The next iteration's log, for the `current.jsonl` rollover.
 RESTARTED = "2026-10-02T18:15:00.000Z"
-
-
 MODEL = "claude-opus-5"
-
-
 NEXT_MODEL = "claude-opus-5-5"
 
 
@@ -54,21 +49,18 @@ def ended(at: str = STARTED, after: int = 7) -> str:
     return local(moment.isoformat(), "%H:%M")
 
 
+# The commands that may name a bead, quoted from real sessions. The claim is
+# Ralph's first write of a bead, the tag his last, the note Alice's only one.
 CLAIM = "bd update agents-ype --claim && git checkout -b feat/x-ype main"
-
-
 COMMIT = 'git commit -m "feat: name the agent [agents-ype]"'
-
-
 REVIEW = (
     'bd note agents-ype "Review round 1 started: feat/x-ype'
     ' @ $(git rev-parse --short HEAD)" && git checkout --detach feat/x-ype'
 )
-
-
 PLAIN_NOTE = 'bd note agents-ype "Non-blocking review findings: see agents-3hd"'
-
-
+# The commit that made the header read `Ralph · mid-log` (agents-8vr): an
+# ordinary hyphenated word stands between the subject and the tag, and it is
+# bead-shaped.
 HYPHENATED_COMMIT = (
     'git commit -m "feat: a result event mid-log does not finish the session'
     ' [agents-716]"'
@@ -85,6 +77,7 @@ def init_line(model: str = MODEL, cwd: str | None = None) -> str:
     return json.dumps(event)
 
 
+# The 2026-10-05 input: an edit of this file whose text quotes a commit.
 HEREDOC_TEST_EDIT = """python - <<'EOF'
 case = ('git commit -m "wip: x [agents-bqz.3]"', "agents-bqz.3")
 EOF"""
@@ -162,12 +155,27 @@ def paths(*targets: Path):
     return path_of
 
 
+# --- the bead prefix -------------------------------------------------------
+# bd accepts prefixes such as my-app, my_app and app2. With --prefix the
+# watcher matches that exact prefix. Without it, a greedy pattern takes the
+# last hyphen as the one before the hash (lpe-7fn).
+
+
 def prefixed_commands(bead: str) -> list[str]:
     return [
         f"bd update {bead} --claim && git checkout -b feat/x main",
         f'git commit -m "feat: x [{bead}]"',
         f'bd note {bead} "Review round 1 started: feat/x @ abc1234"',
     ]
+
+
+# --- what a session cost, and that it has ended -----------------------------
+#
+# Every session log ends in a `result` event carrying total_cost_usd and a
+# modelUsage block. Two things come off it: the cost, which no other event
+# reports correctly, and the fact that the session is over, which nothing
+# reported at all — Alice's watcher still said "working" two days after her
+# October 2 review ended.
 
 
 def result_line(cost=5.38, output=58914, at=None, turns=3):
@@ -197,6 +205,11 @@ def result_line(cost=5.38, output=58914, at=None, turns=3):
     return json.dumps(event)
 
 
+# What a mid-session result really looks like, quoted from
+# /tmp/ralph-sessions/20261002-113222.jsonl: a background task posts a result
+# carrying a running total, then the agent works on for another hundred lines.
+# The session counts as finished from that result (lpe-cpr). Append it to a `session_log` to put a
+# result in the middle of one.
 RESUMED = (
     result_line(cost=1.20, output=100),
     bash_line(
@@ -206,6 +219,10 @@ RESUMED = (
 )
 
 
+# Claude Code 2.1.322 writes this bookkeeping event after the final result,
+# shaped after /tmp/todo-open-0-ralph-sessions/20261112-141629.jsonl (lpe-cpr).
+# It carries a clock well past the result, so a finish or an elapsed time read
+# off it would be wrong.
 COMMAND_LIFECYCLE = json.dumps(
     {
         "type": "command_lifecycle",
@@ -216,7 +233,9 @@ COMMAND_LIFECYCLE = json.dumps(
     }
 )
 
-
+# Two results, the shape of /tmp/combat-simulator-ralph-sessions/
+# 20261128-145437.jsonl: a /simplify wakeup started a second turn. The cost is
+# cumulative for the session; the turns are per result.
 TWO_RESULTS = (
     result_line(cost=2.57, turns=42),
     RESUMED[1],
@@ -232,15 +251,24 @@ def feed_log(w, path: Path) -> None:
         core.catch_up(fp, lambda line: w.feed(line, show=False))
 
 
+# --- the session line and the Codex engine (agents-b86) ---------------------
+#
+# Alice can review on Codex instead of Claude, so one watcher now reads two
+# event vocabularies. Codex's JSON names no model and carries no timestamps at
+# all, so run.sh writes both into a `loop.session` line at the top of every
+# log — for both engines, because the start time is worth having either way.
+
 CODEX_MODEL = "gpt-5.1-codex"
-
-
+# The exact shape run.sh writes: `date +%Y-%m-%dT%H:%M:%S%z`, offset without a
+# colon. Python 3.13's fromisoformat reads it; an older one would not.
 CODEX_STARTED = "2026-10-05T14:30:12-0500"
-
-
+# Earlier than the first assistant event of a `session_log`, so a test can tell
+# a start time read off the session line from one read off the stream.
 EARLY = (datetime.fromisoformat(STARTED) - timedelta(minutes=5)).isoformat()
-
-
+# The same note as Codex reports it: one command, no shell chaining. Derived
+# from REVIEW rather than retyped, so the marker stays tied to the REVIEWER.md
+# prose that `test_the_review_marker_matches_the_one_alice_is_told_to_write`
+# pins — reword it there and the Codex half of the watcher fails too.
 CODEX_REVIEW = REVIEW.split(" && ")[0]
 
 
@@ -336,11 +364,22 @@ def replay_codex(w, renderer, tmp_path: Path) -> None:
     core.replay(log, w, renderer)
 
 
+# --- the cost note run.sh writes ----------------------------------------------
+# An agent cannot record its own cost: the figure arrives in the closing event,
+# after the agent has exited. run.sh reads it back with --summary once the
+# session is over and appends the note to the bead (lpe-q5k).
+
+
 def summary_of(log: Path, *, agent: str = "Ralph", capsys) -> dict:
     """Run --summary through main, the way run.sh calls it, and parse its JSON."""
     assert main(["--summary", str(log), "--agent", agent]) == 0
     return json.loads(capsys.readouterr().out)
 
+
+# --- the fw engine (lpe-6v6.1) -------------------------------------------------
+# fw runs Claude Code against a Fireworks model, so its log is a Claude log
+# after the session line. Claude Code has no price for a Fireworks model, so
+# its dollar figure is wrong, and the watcher must not report or total it.
 
 FW_MODEL = "deepseek-flash-latest[1m]"
 
@@ -354,6 +393,12 @@ def fw_log(path: Path, *results: str) -> Path:
         first=(session_line(engine="fw", model=FW_MODEL, started=EARLY),),
     )
 
+
+# --- the fw cost estimate (lpe-6v6.2) -----------------------------------------
+# Claude Code has no price for a Fireworks model, so the watcher prices an fw
+# session itself: the result event's modelUsage token counts times the rates in
+# loop/prices.json. Fireworks' Anthropic endpoint reports input_tokens without
+# the cache reads, so each count is billed once at its own rate.
 
 FW_PRICES = {
     "deepseek-flash-latest": {
@@ -405,6 +450,11 @@ def fw_result(**models: dict) -> str:
         }
     )
 
+
+# --- the harness label (lpe-6v6.6) -------------------------------------------
+# One label, <harness>[@<provider>]/<model>, names where a session runs: the
+# agent CLI, the provider when it is not the CLI's own, and the model. It shows
+# in the header, on the ── session ── body line and in the cost note.
 
 AGY_MODEL = "gemini-4-neon-high"
 
@@ -470,8 +520,8 @@ def agy_log(
     return path
 
 
+# The model of a freehand log (fh_log, below).
 FH_MODEL = "claude-opus-5-5"
-
 
 LABELLED_LOGS = {
     "claude": (
@@ -503,6 +553,12 @@ LABELLED_LOGS = {
 }
 
 
+# --- a file tool says what it did to the file -------------------------------
+#
+# The todo-open-1 watcher showed `write file .../Todo-CLI-Spec-v0.1.md` on
+# 2026-11-13 for a Read: every tool with a file_path was a write unless it was
+# Edit, and only the agents repository's worktree names were shortened.
+
 WORKTREE = "/Users/rob/github.com/todo-open-1-ralph"
 
 
@@ -510,9 +566,18 @@ def file_tool(name: str, path: str) -> dict:
     return {"type": "tool_use", "name": name, "input": {"file_path": path}}
 
 
+# --- the agy cost estimate (lpe-43r) ------------------------------------------
+# Antigravity reports tokens and no dollar figure, so the watcher prices an agy
+# session itself from the result event's usage and the google entries in
+# loop/prices.json. agy reports uncached input in input_tokens and the cache
+# reads apart in cache_read_tokens (a real agy log: input_tokens=2459,
+# cache_read_tokens=19616, total_tokens=2629), so the estimate bills
+# input_tokens at the input rate and the cache reads at cached_input.
+# Thinking tokens bill at the output rate.
+
 HYDROGEN = "gemini-4-hydrogen-medium"
-
-
+# 600k uncached input, 400k cached, 100k output, 100k thinking, at the real
+# gemini-4-hydrogen prices: 600k x $1.50 + 400k x $0.075 + 200k x $7.50 = $2.43.
 HYDROGEN_TOKENS = {
     "input_tokens": 600_000,
     "output_tokens": 100_000,
@@ -520,6 +585,12 @@ HYDROGEN_TOKENS = {
     "cache_read_tokens": 400_000,
 }
 
+
+# --- the freehand engine (lpe-v10.2) ------------------------------------------
+# A freehand log is run.sh's session line, then the stdout of `freehand -p
+# --json`: one JSON object per line, each with a "type" and no clock. The
+# result event comes last, and its usage holds the session's totals and
+# Freehand's own cost_usd, which is 0 when Freehand does not know the price.
 
 FH_SAYS = ["The gate ", "passes on ", "the branch."]
 

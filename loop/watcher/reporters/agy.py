@@ -62,7 +62,7 @@ class AgyReporter:
         self, engine: str = "agy", estimate=None, cwd: str = "", model: str = ""
     ) -> None:
         self.engine = engine
-        # watch.estimate's signature: (provider, model, *, inputs, cached,
+        # Watcher.estimate's signature: (provider, model, *, inputs, cached,
         # written, output) -> (dollars, price date) or None.
         self.estimate = estimate
         self.cwd = cwd

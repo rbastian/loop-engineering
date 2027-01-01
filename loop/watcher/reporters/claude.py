@@ -1,7 +1,6 @@
 """The reporter for Claude Code's stream-json log, which fw writes as well.
 
-It reproduces what track(), handle() and close() in watch.py read from a
-Claude log, as shared events. Bad input never raises: a field of the wrong
+It reads what the watcher needs from a Claude log, as shared events. Bad input never raises: a field of the wrong
 type, a negative number or a bool where a number belongs counts as absent,
 and a nested shape of the wrong type is skipped.
 """
@@ -77,7 +76,7 @@ class ClaudeReporter:
         self, engine: str, estimate=None, cwd: str = "", model: str = ""
     ) -> None:
         self.engine = engine
-        # watch.estimate's signature: (provider, model, *, inputs, cached,
+        # Watcher.estimate's signature: (provider, model, *, inputs, cached,
         # written, output) -> (dollars, price date) or None.
         self.estimate = estimate
         self.cwd = cwd
