@@ -216,7 +216,7 @@ def bead_patterns(prefix: str | None) -> BeadPatterns:
         # to the marker text and the bead's position as `bd note`'s argument:
         # she also writes notes that quote OTHER beads, and those must not move
         # the header. A round that the human resumes after `Review not run` is
-        # `restarted`. A session after a rebase, a merge-wait or an escalation
+        # `restarted`. A session after a rebase or an escalation
         # decision keeps the round and writes a `resumed` note (lpe-kls).
         review=re.compile(
             rf"""bd note\s+({bead})\s+["']?Review round \d+ (?:started|restarted|resumed)"""

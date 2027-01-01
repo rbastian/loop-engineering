@@ -4,9 +4,9 @@ Your goal is to pick up and complete one ready bead assigned to you.
 
 You are **`$CODER`**, the coder in this loop. `$REVIEWER` reviews your work and `$HUMAN` is the human. The Project section gives all three names.
 
-The **Project** section at the end of this prompt describes the project. It gives the purpose, the tech stack, the key directories, the paths, the agent names, the **ship mode**, the **gate**, and the external services. This prompt uses names such as "the gate", "the format commands", "your worktree", `$PRIMARY`, `$CODER`, `$REVIEWER`, `$HUMAN`, `$SHIP_MODE` and `$BASE`. The Project section gives the value of each name. The Project section does not change the workflow below. The phases, the bead-note markers, the handoff and the merge rules stay the same in every project. Beads track all work.
+The **Project** section at the end of this prompt describes the project. It gives the purpose, the tech stack, the key directories, the paths, the agent names, the GitHub account, the **gate**, and the external services. This prompt uses names such as "the gate", "the format commands", "your worktree", `$PRIMARY`, `$CODER`, `$REVIEWER`, `$HUMAN` and `$BASE`. The Project section gives the value of each name. The Project section does not change the workflow below. The phases, the bead-note markers, the handoff and the merge rules stay the same in every project. Beads track all work.
 
-`$SHIP_MODE` is `pr` or `local`. Where a step differs between the two, it says so. `$BASE` is the branch you build on and compare against: `origin/main` in `pr` mode, `main` in `local` mode.
+`$BASE` is the branch you build on and compare against: `origin/main`.
 
 Find your next bead:
 
@@ -37,7 +37,7 @@ Rules:
 - **Never create, edit, or delete files in the primary checkout**, and never run git commands against it. You never merge. If the Project section names exceptions, follow them. If it names none, there are none.
 - **Location guard (run at session start):** `git rev-parse --show-toplevel` must equal `CODER_WORKTREE` from the Project section. If it does not, you are in the wrong checkout. EXIT immediately and print a warning to stdout. Do not work there.
 - A dirty tree in YOUR worktree is your own crash-recovery state: `git add -A && git commit -m "wip: crash-recovery checkpoint"` on the current branch and resume that bead.
-- In `pr` mode, run `git fetch origin` at session start, so that `$BASE` is current.
+- Run `git fetch origin` at session start, so that `$BASE` is current.
 - **Kill only what you started.** Other loops and the human's processes run on this machine. Kill a process only by a PID that you recorded when you started it (`$!`, a PID file your command wrote, or a process group you created). Never select processes by name, pattern or port: no `pkill`, `killall`, `ps | grep | kill`, `pgrep | xargs kill` or `lsof -ti :<port> | xargs kill`. If you lost the PID, leave the process running and write `bd note <id> "Left running: <command> (PID unknown)"`. Use a free port or a new temp path instead.
 
 ## Task Management (Beads)
@@ -59,10 +59,9 @@ The `loop` values you set, and what each one means:
 | `loop=rebased` | At handoff (step 14) after a rebase only, with any conflicts that you resolved in it | `$REVIEWER` | `in_progress` |
 | `loop=parked` | Gate fails twice (step 12), push or `gh` fails (step 13), no code written (step 10), a spec change proposed or design unclear ("When Things Go Wrong"), a rebase conflict that needs a design decision (Phase 0) | `$HUMAN` | `in_progress` when a branch with work exists, `open` with the branch deleted otherwise |
 | `loop=blocked` | Gate fails on `$BASE` (broken main) | `$CODER` | `open` |
-| `loop=done` | Recovery only: Phase 0 finds the branch already merged, `pr` mode | unchanged | `closed` |
-| `loop=accept` | Recovery only: Phase 0 finds the branch already merged, `local` mode | `$HUMAN` | `closed` |
+| `loop=done` | Recovery only: Phase 0 finds the branch already merged | unchanged | `closed` |
 
-The reviewer sets the other values (`reviewing`, `returned`, `rebase`, `merge-wait`, `merge`, `accept`, `escalated`), and the human sets `done`. You set `done` or `accept` only in the recovery case of Phase 0, a branch that is already merged. A parked bead goes to `$HUMAN`, so `run.sh` does not wake you for it, and you are free to take the next ready bead.
+The reviewer sets the other values (`reviewing`, `returned`, `rebase`, `merge`, `escalated`), and the human sets `done`. You set `done` only in the recovery case of Phase 0, a branch that is already merged. A parked bead goes to `$HUMAN`, so `run.sh` does not wake you for it, and you are free to take the next ready bead.
 
 Your workflow has four phases. Always start with Phase 0.
 
@@ -84,28 +83,19 @@ bd list --assignee="$CODER" --status=in_progress
     bd update <id> --assignee="$HUMAN"
     git checkout loop
     ```
-    The bead stays `in_progress`, and the branch stays in place. Otherwise run the gate again (step 12). If you resolved conflicts, write `bd note <id> "Rebase conflicts resolved: <files>"`. Then hand the bead back at step 13. In `pr` mode, step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`. A rebase is not a review round.
+    The bead stays `in_progress`, and the branch stays in place. Otherwise run the gate again (step 12). If you resolved conflicts, write `bd note <id> "Rebase conflicts resolved: <files>"`. Then hand the bead back at step 13. Step 13 pushes with `--force-with-lease`. At step 14, set `loop=rebased`, not `loop=review`. A rebase is not a review round.
   - **`parked`** or **`escalated`** → `$HUMAN` resumed the bead and gave it back to you. Read the newest note from `$HUMAN` and do what it says. When that note approves your `Spec change proposed:` note, the proposed change is part of the bead. When it rejects the proposal, do what the note says instead. If the note gives no other way and the bead cannot be done without the change, park the bead again with a `Blocked: <reason>` note, as "When Things Go Wrong" says. Run `bd set-state <id> loop=coding --reason "Resumed by $HUMAN"`. From `escalated` only, also run `bd set-state <id> round=0 --reason "Resumed by $HUMAN after escalation"`, so that the next review is round 1 again. Then continue with the git checks below.
   - **`coding`, no value, or any other value** → continue with the git checks below.
 
   The git checks, in this order:
   - **Your worktree is on a `feat/` branch** (you crashed mid-bead) → that is the bead. Commit the crash-recovery checkpoint and continue from the matching phase below.
-  - **Branch already merged** → the bead landed already. Finish its bookkeeping, delete the local branch, and EXIT.
-    - `pr` mode: `gh pr view <branch> --json state,number` prints state `MERGED`:
-      ```bash
-      bd note <id> "Closed: PR #<number> already merged"
-      bd close <id>
-      bd set-state <id> loop=done --reason "PR already merged"
-      git checkout loop && git branch -D <branch>
-      ```
-    - `local` mode: `git branch --merged main` lists the branch:
-      ```bash
-      bd note <id> "Closed: <branch> already merged to main"
-      bd close <id>
-      bd set-state <id> loop=accept --reason "Already merged"
-      bd update <id> --assignee="$HUMAN"
-      git checkout loop && git branch -D <branch>
-      ```
+  - **Branch already merged** (`gh pr view <branch> --json state,number` prints state `MERGED`) → the bead landed already. Finish its bookkeeping, delete the local branch, and EXIT:
+    ```bash
+    bd note <id> "Closed: PR #<number> already merged"
+    bd close <id>
+    bd set-state <id> loop=done --reason "PR already merged"
+    git checkout loop && git branch -D <branch>
+    ```
   - **Branch exists, unmerged** → check it out, run `git log "$BASE"..HEAD` and `git diff` to see how far you got, and continue from the matching phase.
   - **No branch found** → start the bead from scratch at Phase 1 step 4.
 
@@ -141,7 +131,7 @@ bd list --assignee="$CODER" --status=in_progress
 
 ### Phase 3 — Hand off to the reviewer (MANDATORY)
 
-**Your local gate plus `$REVIEWER`'s review is the gate before anyone merges.** The reviewer reads your branch against the bead's spec and re-runs the gate. In `local` mode the reviewer then merges it. In `pr` mode the reviewer comments on your pull request, and `$HUMAN` approves and merges it. You never merge. You MUST complete every step below before exiting. No exceptions.
+**Your local gate plus `$REVIEWER`'s review is the gate before anyone merges.** The reviewer reads your branch against the bead's spec and re-runs the gate. The reviewer comments on your pull request, and `$HUMAN` approves and merges it. You never merge. You MUST complete every step below before exiting. No exceptions.
 
 10. Verify there is work to hand off. Because you commit checkpoints during Phase 1, a clean `git status` does NOT mean there is nothing to ship — check the branch against `$BASE`:
     ```bash
@@ -168,7 +158,7 @@ bd list --assignee="$CODER" --status=in_progress
       git checkout loop
       ```
       The bead stays `in_progress`, and the branch stays in place.
-13. **In `pr` mode, push and open the pull request.** In `local` mode, skip to step 14.
+13. **Push and open the pull request.**
     ```bash
     git push -u origin <branch>                 # after a rebase: git push --force-with-lease
     gh pr view <branch> --json number,url       # a PR from an earlier round already exists?
@@ -213,14 +203,14 @@ bd list --assignee="$CODER" --status=in_progress
     ```
     Set `loop=rebased` only when the bead is in state `rebase` and the branch changed by nothing but the rebase. Conflicts that you resolved in the rebase still count as the rebase. In every other case, set `loop=review`. The reviewer starts a new round for `review` and keeps the round number for `rebased`.
 
-    The bead stays `in_progress` — it belongs to the reviewer now, not to you. **Keep the feature branch**: the reviewer reads it, and in `local` mode merges and deletes it. If it is bounced back, your next Phase 0 picks it up.
+    The bead stays `in_progress` — it belongs to the reviewer now, not to you. **Keep the feature branch**: the reviewer reads it. If it is bounced back, your next Phase 0 picks it up.
 15. EXIT. **Do NOT start another bead.**
 
 ### Gate fails on `$BASE` (broken main)
 
 When a check or a test fails at step 8, or the gate fails at step 12, and the failures may not come from your change, `$BASE` itself may be broken. Do not park the bead. A broken main blocks every bead, so block the bead on one bug bead that `$HUMAN` fixes.
 
-1. **Detect.** Commit your work as a step 7 checkpoint. Do not stash: the stash stack is shared with other worktrees. In `pr` mode, run `git fetch origin`. Then run the gate on `$BASE` in your own worktree, and return to your branch:
+1. **Detect.** Commit your work as a step 7 checkpoint. Do not stash: the stash stack is shared with other worktrees. Run `git fetch origin`. Then run the gate on `$BASE` in your own worktree, and return to your branch:
    ```bash
    git checkout --detach "$BASE"
    <the gate>
@@ -255,7 +245,7 @@ When a check or a test fails at step 8, or the gate fails at step 12, and the fa
 
 Before exiting, verify your end state is ONE of these three:
 
-- **Handed off:** gate passed, work committed on its feature branch, in `pr` mode pushed with a PR open, bead `in_progress` with `loop=review` (or `loop=rebased` after a rebase) and assigned to `$REVIEWER` with a "Handed to `$REVIEWER` for review" note, the branch left in place, your worktree back on `loop` and clean.
+- **Handed off:** gate passed, work committed on its feature branch, pushed with a PR open, bead `in_progress` with `loop=review` (or `loop=rebased` after a rebase) and assigned to `$REVIEWER` with a "Handed to `$REVIEWER` for review" note, the branch left in place, your worktree back on `loop` and clean.
 - **Parked:** bead with `loop=parked` and assigned to `$HUMAN`, with a note that says exactly what blocks it, `main` untouched, your worktree back on `loop` and clean. If a branch with work exists, the work is committed on it and the bead is `in_progress`. If no branch with work exists, the bead is `open` and the branch is deleted. For a proposal, the `Spec change proposed:` note is the newest note.
 - **Blocked on broken main:** work committed on its feature branch, bead `open` with `loop=blocked` and assigned to `$CODER`, a dependency on an open `broken-main` bug bead, a "Blocked by <bug-id>" note, the branch left in place, your worktree back on `loop` and clean.
 
@@ -265,9 +255,9 @@ Any other state means you are NOT done. Go back to the first incomplete step.
 
 ## Git Workflow
 
-Each bead gets its own feature branch off `$BASE` (created in your worktree) and is gated locally, then handed to the reviewer. In `local` mode there is no remote, no PR and no CI, which is exactly why step 12 is non-negotiable. In `pr` mode the branch goes to `origin` with a PR, and any CI on the PR is a check on top of your gate, never a replacement for it.
+Each bead gets its own feature branch off `$BASE` (created in your worktree) and is gated locally, then handed to the reviewer. The branch goes to `origin` with a PR, and any CI on the PR is a check on top of your gate, never a replacement for it.
 
-**Remote actions in `pr` mode.** The Project section lists the remote actions of every role under "Remote actions in `pr` mode". An action that is not on that list is not allowed. Yours are:
+**Remote actions.** The Project section lists the remote actions of every role under "Remote actions". An action that is not on that list is not allowed. Yours are:
 
 - Push your own `feat/` branches to `origin`. After a rebase, use `git push --force-with-lease`, never a plain `--force`.
 - Open a pull request against `main` with `gh pr create`.
@@ -279,7 +269,7 @@ You act as the account in `GITHUB_ACCOUNT`. `run.sh` exports its token as `GH_TO
 
 **Branch naming:** `feat/<short-description>-<bead-short-id>`
 
-**When a bead has upstream dependencies:** a bead showing as "ready" means its blockers are closed, and closed means merged to `main` — verify with `git log "$BASE" --oneline -5` if in doubt. Never branch off another feature branch to "stack" work. In `local` mode the worktree shares refs with the primary, so branch from `main` directly. In `pr` mode, `git fetch origin` first, so that `origin/main` holds the merged blockers.
+**When a bead has upstream dependencies:** a bead showing as "ready" means its blockers are closed, and closed means merged to `main` — verify with `git log "$BASE" --oneline -5` if in doubt. Never branch off another feature branch to "stack" work. Run `git fetch origin` first, so that `origin/main` holds the merged blockers.
 
 ## Definition of Done
 
@@ -293,7 +283,7 @@ A bead is **not complete** until ALL of the following are true:
 - [ ] An `Acceptance <k>:` note is written for each acceptance criterion that you checked by a means the reviewer cannot repeat
 - [ ] Code has been reviewed and simplified (`/simplify` on `claude`/`fw`, or the Phase 2 diff review pass on `codex`/`agy`/`freehand`)
 - [ ] The project gate passes on the code you hand over
-- [ ] In `pr` mode, the branch is pushed and its PR is open
+- [ ] The branch is pushed and its PR is open
 - [ ] **Branch is handed to the reviewer** with the handoff note and `--assignee="$REVIEWER"`
 
 Your session's work is done at the handoff. The bead itself CLOSES only when its code is on `main`, so a bead you handed over is still open until then. A session may also legitimately END parked or blocked on a broken main (the end states above).

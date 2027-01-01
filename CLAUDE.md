@@ -46,7 +46,7 @@ This session acts as the GitHub account in `GITHUB_ACCOUNT` in `.loop/project.md
 
 ### After a merge
 
-In `pr` ship mode, beads with the state label `loop:merge` wait for Rob Bastian to approve and merge their pull requests. List them with `bd list --label loop:merge`. After Rob Bastian merges a pull request, you can do the next steps for them:
+Beads with the state label `loop:merge` wait for Rob Bastian to approve and merge their pull requests. List them with `bd list --label loop:merge`. After Rob Bastian merges a pull request, you can do the next steps for them:
 
 1. Close the bead: `bd close <id>`.
 2. Mark the bead done: `bd set-state <id> loop=done`.

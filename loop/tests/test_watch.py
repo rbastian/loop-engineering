@@ -272,7 +272,7 @@ def test_the_header_names_the_agent(tmp_path, capsys, monkeypatch, extra, expect
         ('bd note agents-a1b2c3d4 "Review round 1 started"', "agents-a1b2c3d4"),
         ('bd note agents-bqz.3.1 "Review round 2 started"', "agents-bqz.3.1"),
         ('bd note agents-a1b2 "Review round 1 restarted"', "agents-a1b2"),
-        # Alice's rebased, merge-wait and escalated sessions write `resumed`
+        # Alice's rebased and escalated sessions write `resumed`
         # notes instead of a new round (lpe-kls).
         (
             'bd note agents-a1b2 "Review round 2 resumed after rebase: f @ abc1234"',
@@ -472,7 +472,6 @@ def test_a_malformed_line_in_the_catch_up_does_not_raise(tmp_path):
         "started",
         "restarted",
         "resumed after rebase",
-        "resumed for merge",
         "resumed after decision from $HUMAN",
     ],
 )
@@ -481,7 +480,7 @@ def test_the_review_marker_matches_the_one_alice_is_told_to_write(marker):
     two: reword the marker there and the header silently loses Alice's bead.
     So build the command out of the document rather than out of a literal. A
     round that the human resumes after `Review not run` is `restarted`
-    (lpe-cd2). A session after a rebase, a merge-wait or a decision writes a
+    (lpe-cd2). A session after a rebase or a decision writes a
     `resumed` note with the round and the branch sha (lpe-kls)."""
     alice = (ROOT / "REVIEWER.md").read_text()
     (quoted,) = [
