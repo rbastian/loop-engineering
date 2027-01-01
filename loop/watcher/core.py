@@ -17,6 +17,79 @@ from watcher.events import (
     ToolCall,
     Usage,
 )
+from watcher.reporters import has_clock
+
+# The type of run.sh's first log line. Logs from before lpe-wh5 use the old one.
+SESSION_KINDS = ("loop.session", "ralph.session")
+
+# The harness of each engine, for `label`: the agent CLI that wrote the log,
+# then @<provider> when the requests go to a provider that is not the CLI's
+# own. cc is Claude Code and fw is Fireworks, short for the half-width watcher
+# panes. A later engine adds one entry here.
+HARNESS: dict[str, str] = {
+    "claude": "cc",
+    "codex": "codex",
+    "agy": "agy",
+    "fw": "cc@fw",
+    "freehand": "fh",
+}
+
+
+def model_label(engine: str, model: str) -> str:
+    """The model for the header.
+
+    Codex and Antigravity name no model in their own JSON, so run.sh passes
+    what it gave on the command line — and an empty one there is a fact
+    rather than a gap: no model flag was passed, so the CLI used its
+    default. A Claude log with no model yet is still a watcher that has not
+    read the init event.
+    """
+    if model:
+        return model
+    if not has_clock(engine):
+        return f"{engine} default"
+    return "?"
+
+
+def label(engine: str, model: str) -> str:
+    """Where the session runs, <harness>[@<provider>]/<model>.
+
+    For example cc/claude-opus-5-5 or cc@fw/deepseek-flash-latest[1m]. An
+    engine missing from HARNESS shows its own name as the harness.
+    """
+    return f"{HARNESS.get(engine, engine)}/{model_label(engine, model)}"
+
+
+def elapsed(first: datetime | None, end: datetime | None) -> str:
+    """From `first` to `end`, or ? when either is missing.
+
+    A naive time beside an aware one, such as a session line with no zone
+    and events in UTC, has no difference to take, so it reads ? as well.
+    """
+    if not (first and end) or (first.tzinfo is None) != (end.tzinfo is None):
+        return "?"
+    seconds = max(int((end - first).total_seconds()), 0)
+    return (
+        f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
+        if seconds >= 3600
+        else f"{seconds // 60}m{seconds % 60:02d}s"
+    )
+
+
+def ctx_parts(context: int, cached: int, inputs: int | None) -> list[str]:
+    """The input side of a footer or a cost note.
+
+    Codex reports its cached input beside the rest; the Claude path sums
+    cache reads into `context` instead, so it has no share to break out.
+    Freehand reports the whole session's input and no context size, so its
+    context reads `?`.
+    """
+    shown = (
+        f"{context / 1000:.0f}k ctx" if inputs is None else f"{inputs / 1000:.0f}k in"
+    )
+    if cached:
+        shown += f" ({cached / 1000:.0f}k cached)"
+    return [shown] if inputs is None else [shown, "? ctx"]
 
 
 def _moment(stamp) -> datetime | None:
