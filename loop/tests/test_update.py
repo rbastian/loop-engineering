@@ -586,7 +586,7 @@ def test_the_list_names_every_harness_file_and_itself():
 
 
 def test_installs_a_listed_file_that_dot_loop_lacks(tmp_path):
-    """An install from before lpe-gas has no list."""
+    """update.sh installs each listed file that .loop/ lacks."""
     clone = make_clone(tmp_path)
     project = make_project(tmp_path, clone)
     for f in ("config.py", "watch.py", "harness-files"):

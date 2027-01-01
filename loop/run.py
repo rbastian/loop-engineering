@@ -1089,8 +1089,9 @@ class Loop:
                 say("")
 
             # The beads this agent holds as the session starts: the fallback
-            # for a session whose log names no bead (see record_cost).
-            held = self.in_progress_ids()
+            # for a session whose log names no bead (see record_cost), which
+            # runs only with a stream log.
+            held = self.in_progress_ids() if self.stream_log else []
 
             say(
                 "",
@@ -1229,12 +1230,11 @@ def main(argv: list[str]) -> int:
     try:
         loop.startup()
         loop.loop()
-        code = 0
     except LoopExit as stop:
-        code = stop.code
+        return stop.code
     except SystemExit as stop:
-        code = stop.code if isinstance(stop.code, int) else 1
-    return code
+        return stop.code if isinstance(stop.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":
