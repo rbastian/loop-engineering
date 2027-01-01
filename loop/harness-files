@@ -17,6 +17,7 @@ watcher/pricing.py
 watcher/core.py
 watcher/events.py
 watcher/summary.py
+watcher/render.py
 watcher/reporters/__init__.py
 watcher/reporters/claude.py
 watcher/reporters/codex.py
