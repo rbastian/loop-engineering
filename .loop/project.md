@@ -10,17 +10,15 @@ Do not change `.loop/`. It is the installed copy that runs this loop, and the hu
 
 ## Roles
 
-`$CODER` is the agent that implements beads. `$REVIEWER` is the agent that reviews them. Each name is the bead assignee that the agent's loop polls for. `$HUMAN` is the bd assignee for the human's queues: merge approval, acceptance and escalation. `BEAD_PREFIX` is the prefix of every bead ID in this project, and the watchers match bead IDs with it.
+`$CODER` is the agent that implements beads. `$REVIEWER` is the agent that reviews them. Each name is the bead assignee that the agent's loop polls for. `$HUMAN` is the bd assignee for the human's queues: merge approval and escalation. `BEAD_PREFIX` is the prefix of every bead ID in this project, and the watchers match bead IDs with it.
 
-## Ship mode
+## GitHub and pull requests
 
-`SHIP_MODE` is `pr` or `local`. `pr` is the default. `$CODER` pushes each branch to `origin` and opens a pull request against `main`. `$REVIEWER` reviews the branch and comments on the pull request. `$HUMAN` approves and merges it. `$BASE` is `origin/main`.
+`$CODER` pushes each branch to `origin` and opens a pull request against `main`. `$REVIEWER` reviews the branch and comments on the pull request. `$HUMAN` approves and merges it. `$BASE` is `origin/main`.
 
-`local` is only for a repository with one user and no shared remote. `$REVIEWER` merges the branch into `main` in the primary checkout, and no pull request exists. `$BASE` is `main`.
+`GITHUB_ACCOUNT` is the GitHub account that `$CODER` and `$REVIEWER` use, for every `gh` command and every push. It is usually `$HUMAN`'s own account. The agents do not use separate bot accounts. `run.sh` pins this account at start: it exports the account's token as `GH_TOKEN`, and it checks that an SSH push uses the same account.
 
-`GITHUB_ACCOUNT` is the GitHub account that `$CODER` and `$REVIEWER` use in `pr` mode, for every `gh` command and every push. It is usually `$HUMAN`'s own account. The agents do not use separate bot accounts. `run.sh` pins this account at start: it exports the account's token as `GH_TOKEN`, and it checks that an SSH push uses the same account. In `local` mode the field is empty.
-
-### Remote actions in `pr` mode
+### Remote actions
 
 This list is the only place that says what each role can do on the GitHub remote. An action that is not on the list is not allowed.
 
@@ -39,15 +37,15 @@ There are no exceptions to the rule that agents do not write in the primary chec
 
 - Bash for the `loop/run.sh` launcher and the setup scripts in `skills/dev-env-setup/scripts/`. They must run on macOS bash 3.2 and BSD tools.
 - Python 3.13 for `loop/run.py`, the loop that `loop/run.sh` starts through `uv`. It has no dependencies.
-- Python 3.13 for `loop/watch.py`, run through `uv`. It uses Rich.
+- Python 3.13 for `loop/watch.py` and `loop/watcher/`, run through `uv`. The display code uses Rich.
 - Markdown for the prompts (`loop/CODER.md`, `loop/REVIEWER.md`, `loop/project.template.md`), the skill (`skills/dev-env-setup/SKILL.md`) and the READMEs
-- pytest and ruff. The tests are in `loop/tests/` and cover `watch.py` and `run.py`. No tests cover the setup scripts yet
-- The scripts call `bd`, `git`, `gh`, `jq`, `claude`, `codex`, `herdr` and `timeout`/`gtimeout`
+- pytest and ruff. The tests are in `loop/tests/`.
+- The scripts call `bd`, `git`, `gh`, `jq`, `claude`, `codex`, `agy`, `fw`, `freehand`, `rex` and `timeout`/`gtimeout`
 
 ## Key directories
 
-- `loop/`: the harness source: `run.sh`, `watch.py`, the role prompts and the project template.
-- `loop/tests/`: the pytest suite for `watch.py`.
+- `loop/`: the harness source: `run.sh`, `run.py`, `config.py`, `watch.py`, `watcher/`, the role prompts and the project template.
+- `loop/tests/`: the pytest suite.
 - `skills/dev-env-setup/`: the setup skill and its scripts.
 - `.loop/`: the installed copy that runs this loop. Out of scope.
 
