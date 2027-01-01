@@ -792,10 +792,10 @@ def session_line(event: dict, kind: str, show: bool) -> None:
         take(reporter.feed(event), show)
 
 
-def flush_reporter(show: bool = True) -> None:
+def flush_reporter() -> None:
     """At the end of a log, take what the session's reporter still holds."""
     if SESSION.reporter is not None:
-        take(SESSION.reporter.flush(), show)
+        take(SESSION.reporter.flush(), show=True)
 
 
 def take(events: list, show: bool) -> None:

@@ -24,7 +24,7 @@ from watcher.core import (
     model_label,
 )
 from watcher.events import Closed, CostKind, ToolCall
-from watcher.reporters import REPORTERS, has_clock, reporter_for
+from watcher.reporters import REPORTERS, reporter_for
 
 PRICES_PATH = Path(__file__).resolve().parents[1] / "prices.json"
 
@@ -149,8 +149,6 @@ def summarize(
                     model=session.model,
                 )
             take(session.reporter.feed(event))
-            if not has_clock(session.engine) and (moment := session.clock()):
-                session.last = moment
 
     with open(path, encoding="utf-8", errors="replace") as fp:
         for line in fp:
