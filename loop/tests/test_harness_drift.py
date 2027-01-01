@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import run
 from _loop_toml import write_exe, write_loop_toml, write_uv
 from test_bootstrap_interactive import run_bootstrap
 from test_update import (
@@ -28,6 +29,7 @@ from test_update import (
 
 LAYOUT = ROOT / "skills/dev-env-setup/scripts/layout.sh"
 RUN_SH = ROOT / "loop/run.sh"
+RUN_PY = ROOT / "loop/run.py"
 LIB_SH = ROOT / "skills/dev-env-setup/scripts/lib.sh"
 BOOTSTRAP = ROOT / "skills/dev-env-setup/scripts/bootstrap.sh"
 
@@ -144,7 +146,8 @@ def run_loop(tmp_path: Path, harness: Path) -> subprocess.CompletedProcess:
     scripts = {
         "bd": 'case "$1" in ready) echo \'[{"id":"demo-1"}]\' ;; *) echo "[]" ;; esac\n',
         "claude": "echo session\n",
-        "sleep": 'n=$(( $(cat "$SLEEP_COUNT" 2>/dev/null || echo 0) + 1 ))\n'
+        "sleep": '[ "$1" = 30 ] || exec /bin/sleep "$@"\n'
+        'n=$(( $(cat "$SLEEP_COUNT" 2>/dev/null || echo 0) + 1 ))\n'
         'echo "$n" >"$SLEEP_COUNT"\n'
         '[ "$n" -lt 2 ] || kill -TERM $PPID\n',
     }
@@ -174,6 +177,7 @@ def loop_project(tmp_path: Path) -> tuple[Path, Path]:
     project = make_project(tmp_path, clone)
     # The project's run.sh is the copy under test. Local mode needs no gh.
     (project / ".loop/run.sh").write_bytes(RUN_SH.read_bytes())
+    (project / ".loop/run.py").write_bytes(RUN_PY.read_bytes())
     write_loop_toml(
         project / ".loop/loop.toml",
         {**loop_toml_values(project), "ship.mode": "local", "ship.github_account": ""},
@@ -228,14 +232,34 @@ def test_run_sh_prints_nothing_without_a_usable_stamp(tmp_path, case):
     assert "session starts ===" in result.stdout
 
 
-def function_text(path: Path, name: str) -> str:
-    text = path.read_text()
-    start = text.index(f"\n{name}() {{\n")
-    return text[start : text.index("\n}\n", start) + 3]
+def lib_sh(function: str, *args: str, harness_paths: str = "") -> str:
+    """Run one function of lib.sh, with HARNESS_PATHS set, and return what it
+    prints, without the final newline."""
+    return subprocess.run(
+        [
+            "/bin/bash",
+            "-c",
+            'source "$0"; HARNESS_PATHS="$1"; shift; "$@"',
+            str(LIB_SH),
+            harness_paths,
+            function,
+            *args,
+        ],
+        env={"PATH": "/usr/bin:/bin", **GIT_ENV},
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.removesuffix("\n")
 
 
-def test_run_sh_and_lib_sh_share_the_same_drift_line():
-    assert function_text(RUN_SH, "drift_line") == function_text(LIB_SH, "drift_line")
+def test_run_sh_and_lib_sh_share_the_same_drift_line(tmp_path):
+    clone, harness = loop_project(tmp_path)
+    advance_clone(clone)
+    stamp = str(harness / "HARNESS_VERSION")
+    paths = run.harness_paths(str(harness))
+    line = run.drift_line(stamp, paths)
+    assert line == ONE_BEHIND
+    assert lib_sh("drift_line", stamp, harness_paths=paths) == line
 
 
 # lpe-t0w: only commits that change an installed file count as drift.
@@ -248,15 +272,21 @@ def installed_paths() -> list[str]:
 
 
 def test_run_sh_and_lib_sh_share_the_same_harness_paths():
-    assert function_text(RUN_SH, "harness_paths") == function_text(
-        LIB_SH, "harness_paths"
-    )
+    loop = str(ROOT / "loop")
+    assert run.harness_paths(loop) == lib_sh("harness_paths", loop)
+    assert run.harness_paths(loop).split() == [
+        "loop/interactive.template.md",
+        "skills/review-bead",
+        *(f"loop/{f}" for f in FILES),
+    ]
 
 
 def test_no_script_holds_a_literal_list_of_harness_files():
-    for script in (RUN_SH, LIB_SH, UPDATE, BOOTSTRAP):
+    for script in (RUN_SH, RUN_PY, LIB_SH, UPDATE, BOOTSTRAP):
         text = script.read_text()
-        literal = r'^\s*(FILES|HARNESS_PATHS)="[^$"]*"$'
+        # A bash assignment of a string, or a Python assignment of a string
+        # or a list.
+        literal = r'^\s*(FILES|HARNESS_PATHS)\s*=\s*("[^$"]*"|\[[^\]]*\])\s*$'
         assert not re.search(literal, text, re.MULTILINE), script
         assert "notify.py reply.py" not in text, script
         assert "watch.py prices.json" not in text, script

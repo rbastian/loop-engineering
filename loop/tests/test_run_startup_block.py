@@ -12,8 +12,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from _loop_toml import RUN_SH, write_loop_toml
-from test_harness_drift import function_text
+import run
+from _loop_toml import write_loop_toml
 from test_run_fw import FW_MODEL, setup_fw
 from test_run_watchdog import run_loop, setup_loop, write_exe
 from test_watch import watch
@@ -140,14 +140,8 @@ def test_the_role_comes_from_loop_toml(tmp_path, agent, role):
 
 
 def harness_label(engine: str, model: str) -> str:
-    """Run run.sh's harness_label function alone."""
-    func = function_text(RUN_SH, "harness_label")
-    return subprocess.run(
-        ["bash", "-c", func + 'harness_label "$1" "$2"', "-", engine, model],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    """Call run.py's harness_label function alone."""
+    return run.harness_label(engine, model)
 
 
 @pytest.mark.parametrize(

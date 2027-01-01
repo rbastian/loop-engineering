@@ -4,6 +4,7 @@
 # under skills/review-bead/ counts as drift. To add a harness file, add one
 # line here.
 run.sh
+run.py
 watch.py
 notify.py
 reply.py

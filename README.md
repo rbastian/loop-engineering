@@ -67,7 +67,7 @@ Every project needs:
 | [Beads](https://github.com/gastownhall/beads) (`bd`), installed system-wide | Task state, dependencies and handoffs. |
 | Git, with a commit name and email configured | Branches, worktrees and checkpoints. |
 | [uv](https://docs.astral.sh/uv/) | Python setup, project checks and the watcher. |
-| `jq` | Reading JSON in the runner and setup scripts. |
+| `jq` | Reading JSON in the setup scripts. |
 
 The coder uses `/simplify`. A Claude Code reviewer uses `/code-review`, a Codex reviewer uses `codex exec review`, and a Freehand reviewer runs `freehand-review` from its prompt.
 

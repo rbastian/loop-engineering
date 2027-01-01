@@ -562,6 +562,7 @@ def test_the_list_names_every_harness_file_and_itself():
     assert sorted(FILES) == sorted(
         [
             "run.sh",
+            "run.py",
             "watch.py",
             "notify.py",
             "reply.py",
