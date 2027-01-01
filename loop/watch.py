@@ -37,14 +37,11 @@ import os
 import subprocess
 import sys
 import time
-from collections import Counter, deque
-from datetime import datetime
 from pathlib import Path
-from typing import ClassVar
 
 from watcher import classify as _classify_mod
-from watcher import events as shared
-from watcher import pricing as _pricing
+from watcher import core as _core
+from watcher import render as _render
 from watcher import summary as _summary
 from watcher.classify import (  # noqa: F401  re-exported for the tests
     BASH_RULES,
@@ -58,56 +55,26 @@ from watcher.classify import (  # noqa: F401  re-exported for the tests
     bead_patterns,
     classify_command,
 )
-from watcher.core import HARNESS as _HARNESS
-from watcher.core import (
-    NO_FIGURE_ENGINES,
-    SESSION_KINDS,
-    cost_wording,
-    ctx_parts,
-    fold,
-)
-from watcher.core import elapsed as _elapsed
-from watcher.core import label as _label
-from watcher.core import model_label as _model_label
+from watcher.core import NO_FIGURE_ENGINES, Watcher
 from watcher.pricing import EFFORT_SUFFIX, MODEL_SUFFIX  # noqa: F401
-from watcher.reporters import REPORTERS, reporter_for
-from watcher.reporters import has_clock as _has_clock
+from watcher.render import (  # noqa: F401  re-exported for the tests
+    LABEL_COLUMN,
+    LINE_STYLES,
+    PROVIDER_STYLE,
+    REPAINT_SECONDS,
+    RULE,
+    SESSION_MARK,
+    STATUS_SECONDS,
+    Renderer,
+    age_since,
+)
 
 LOG_DIR = Path(os.environ.get("LOOP_LOG_DIR", "/tmp/loop-sessions"))
-# The loop being watched. Resolved once, by main, from --agent or LOG_DIR.
-AGENT = "Ralph"
 POLL_SECONDS = 0.4
-STATUS_SECONDS = 120
-# How often the pinned footer repaints with nothing new to show. A finished
-# session's age has to keep counting while the watcher waits, and it is shown
-# in whole minutes, so half a minute is close enough to read as live.
-REPAINT_SECONDS = 30
-RULE = "\u2500" * 74
-# The body line that opens a session, whichever engine wrote it.
-SESSION_MARK = "\u2500\u2500 session \u2500\u2500"
 PREFIX_WARNING = (
     "watch: no --prefix given, so bead names can be wrong;"
     " pass --prefix with the project's bead prefix"
 )
-
-
-def use_prefix(prefix: str | None) -> None:
-    """Build the three patterns that name a bead, for one prefix or for any.
-
-    main calls this once with --prefix. The import below sets the default, so
-    the patterns exist for a caller that never runs main. The patterns live in
-    watcher/classify.py.
-    """
-    global PREFIX, BEADS
-    PREFIX = prefix
-    BEADS = bead_patterns(prefix)
-
-
-use_prefix(None)
-# --replay reads a log that finished long ago. Codex events carry no clock of
-# their own, so their arrival time belongs to the replay rather than to the
-# session, and a plausible wrong time is worse than a blank.
-REPLAYING = False
 
 
 def agent_name(log_dir: Path) -> str:
@@ -128,32 +95,59 @@ def agent_name(log_dir: Path) -> str:
     return loop.capitalize()
 
 
-def bead_in(command: str) -> str | None:
-    """The bead a command names beyond doubt, for the prefix of use_prefix
-    (watcher.classify.bead_in)."""
-    return _classify_mod.bead_in(command, BEADS)
+def bd_title(bead: str) -> str | None:
+    """The bead's summary from `bd show`, the title_of of a live watcher.
+
+    It may raise, and Session.lookup_title swallows what it raises: `bd` may
+    be absent, and it sits on a database another agent can be holding.
+    """
+    shown = subprocess.run(
+        ["bd", "show", bead],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    ).stdout.splitlines()
+    if not shown:
+        return None
+    return shown[0].split("\u00b7", 1)[-1].split("[")[0].strip()
 
 
-# What each session log this watcher has followed cost, keyed by log name.
-# Module level rather than on Session, which `follow` recreates for every log
-# (agents-3hd), because the total has to outlive the rollover. A mapping
-# rather than a running sum because one log can report its result several
-# times — background tasks re-report a running total — and the last report
-# must replace the session's figure instead of adding to it.
+# Backward-compatible wrappers, removed in lpe-4fx.9.
+#
+# The old tests read and replace the module variables below, so they stay,
+# and the wrappers run one Watcher and one Renderer whose state IS those
+# variables: the subclasses read them live and write them back. Nothing
+# outside this block keeps watcher state at module level.
+
+# The loop being watched. Resolved once, by main, from --agent or LOG_DIR.
+AGENT = "Ralph"
+PREFIX: str | None = None
+BEADS = bead_patterns(None)
+# --replay reads a log that finished long ago (Watcher.replaying).
+REPLAYING = False
+# What each session log this watcher has followed cost, keyed by log name,
+# and the logs of an engine with no figure to trust (Watcher.costs,
+# Watcher.unpriced).
 COSTS: dict = {}
-
-# Per-million-token prices by model ID, for the engines whose own figure is
-# wrong or missing. It sits beside watch.py, so update.sh installs both.
+UNPRICED_SESSIONS: dict = {}
+# Per-million-token prices by model ID. It sits beside watch.py, so update.sh
+# installs both. PRICES is the file once read, or None before the first use.
 PRICES_PATH = Path(__file__).with_name("prices.json")
-# prices.json once read, or None before the first lookup. A file that is
-# missing or unreadable reads as {}, so it warns once and prices nothing.
 PRICES: dict | None = None
+
+
+def use_prefix(prefix: str | None) -> None:
+    """Build the three patterns that name a bead, for one prefix or for any."""
+    global PREFIX, BEADS
+    PREFIX = prefix
+    BEADS = bead_patterns(prefix)
 
 
 def load_prices() -> dict:
     global PRICES
     if PRICES is None:
-        PRICES = _pricing.read_prices(PRICES_PATH)
+        PRICES = _core.pricing.read_prices(PRICES_PATH)
     return PRICES
 
 
@@ -161,7 +155,7 @@ def estimate(
     provider: str, model: str, *, inputs=0, cached=0, written=0, output=0
 ) -> tuple[float, str] | None:
     """pricing.estimate at the prices in PRICES_PATH."""
-    return _pricing.estimate(
+    return _core.pricing.estimate(
         load_prices(),
         provider,
         model,
@@ -172,430 +166,104 @@ def estimate(
     )
 
 
-# The sessions of an engine with no figure to trust (NO_FIGURE_ENGINES)
-# that this watcher has followed: log name to engine. Those without a figure
-# in COSTS are counted apart rather than stored there at 0, as a zero would
-# divide the dollar total over sessions that never contributed to it. A mapping for the same reason COSTS is one: one log must
-# count once however many times its lines are read.
-UNPRICED_SESSIONS: dict = {}
+def _ignore(self, value) -> None:
+    """The setter of a Session field that the module variables hold."""
 
 
-def watcher_cost() -> str:
-    """What the watcher has spent since it started, for the totals line.
+class Session(_core.Session):
+    """watcher.core.Session over the module variables, with the old printing."""
 
-    The account signs in through claude.ai rather than with an API key, so
-    total_cost_usd is Claude Code's API-equivalent estimate and not a bill.
-    Everything built on it is labelled `est.` for that reason. The sessions of
-    an engine with no figure to trust and no estimate are counted beside the
-    figure, not inside it.
-    """
-    total = f"watcher ${sum(COSTS.values()):.2f} est. over {len(COSTS)} sessions"
-    counts = Counter(
-        engine for name, engine in UNPRICED_SESSIONS.items() if name not in COSTS
-    )
-    for engine in NO_FIGURE_ENGINES:
-        if counts[engine]:
-            total += f" · {counts[engine]} {cost_wording(engine, None, 'total')}"
-    return total
-
-
-def age_since(moment: datetime, now: datetime | None = None) -> str:
-    """How long ago `moment` was: 7m, 1h 4m, 2d 3h.
-
-    Whole minutes under an hour; a clock that has gone backwards reads 0m
-    rather than negative.
-    """
-    now = now or datetime.now(moment.tzinfo)
-    minutes = max(int((now - moment).total_seconds()), 0) // 60
-    if minutes < 60:
-        return f"{minutes}m"
-    hours, minutes = divmod(minutes, 60)
-    if hours < 24:
-        return f"{hours}h {minutes}m"
-    days, hours = divmod(hours, 24)
-    return f"{days}d {hours}h"
-
-
-class Session:
-    """Running totals for ONE session log.
-
-    Everything here comes off the stream itself rather than from bd or the
-    clock, so --replay reports the same numbers the live view did.
-
-    One log, one instance: `follow` builds a new one for each log it opens,
-    because run.sh repoints `current.jsonl` at a new log every iteration and
-    `track` lets the first bead in a log win. A single instance carried across
-    that hand-over pinned the header to the first bead the watcher ever saw.
-    The agent is the exception and lives in AGENT: a log directory belongs to
-    one loop for the watcher's life.
-
-    The counters hold to that rule. The two footer RENDERINGS reach past it on
-    purpose: `totals` appends the watcher's running cost, which spans logs,
-    and `phase_line` reads the clock to age a finished session. Both are
-    about the watcher rather than the log, so neither is stored here.
-    """
+    agent = property(lambda self: AGENT, _ignore)
+    costs = property(lambda self: COSTS, _ignore)
+    unpriced = property(lambda self: UNPRICED_SESSIONS, _ignore)
+    replaying = property(lambda self: REPLAYING, _ignore)
 
     def __init__(self, name: str = "") -> None:
-        self.name = name
-        self.status_at = time.monotonic()
-        self.bead = None
-        self.title = ""
-        self.looked_up = None
-        self.model = ""
-        # The session's working directory, the worktree root, from its init
-        # event. File tool paths are shown relative to it.
-        self.cwd = ""
-        # The date of the prices behind an estimated cost, for an engine that
-        # the watcher prices from prices.json.
-        self.prices_of = None
-        # How the cost of the last closing event is known, or None before one.
-        self.cost_kind = None
-        # Which agent CLI wrote this log, from its `loop.session` line. A log
-        # without one was written before run.sh had engines, so it is Claude's.
-        self.engine = "claude"
-        self.first = None
-        self.last = None
-        self.turns = 0
-        self.tools = 0
-        # Whether the harness reported a tool count of its own.
-        self.reports_tools = False
-        self.output = 0
-        self.thinking = 0
-        self.context = 0
-        self.cached = 0
-        # The whole input, cache reads included, for an engine that reports
-        # it in place of the context size. None for every other engine.
-        self.inputs = None
-        self.phase = ""
-        self.announced = False
-        # Whether any closing event was read, and the moment of the last one.
-        self.closed = False
-        self.result_at = None
-        # The reader of this log's raw events, for an engine in REPORTERS.
-        # Built at the first line it reads, and dropped by a session line.
-        self.reporter = None
-        # Whether the log was said to have an engine with no reporter.
-        self.warned = False
-
-    # The harness of each engine, for `label` (watcher.core.HARNESS).
-    HARNESS: ClassVar[dict[str, str]] = _HARNESS
-
-    @property
-    def label(self) -> str:
-        """Where the session runs, <harness>[@<provider>]/<model>."""
-        return _label(self.engine, self.model)
-
-    @property
-    def model_label(self) -> str:
-        """The model for the header (watcher.core.model_label)."""
-        return _model_label(self.engine, self.model)
-
-    @property
-    def has_clock(self) -> bool:
-        """Whether the engine's events carry a clock of their own.
-
-        An engine with no reporter reads as one that does: its log is ignored.
-        """
-        return _has_clock(self.engine)
-
-    @property
-    def cost(self) -> float | None:
-        """What this session cost, or None before its result event.
-
-        Derived from COSTS rather than stored, so the figure on the session's
-        own line and the figure inside the watcher total cannot drift apart.
-        """
-        return COSTS.get(self.name)
-
-    @property
-    def finished(self) -> datetime | None:
-        """When the session ended, or None while it is still running.
-
-        The session is over from its first closing event, whatever follows:
-        Claude Code writes bookkeeping such as `command_lifecycle` after the
-        final result (lpe-cpr). It ended at the last closing event read.
-        `closed` is a separate flag because of the case below: --summary must
-        still see a Codex replay as closed.
-
-        Also None on a Codex replay, which knows the session ended but not
-        when: it reads as a session still running.
-        """
-        return self.result_at
-
-    @property
-    def timeless(self) -> bool:
-        """True when neither the event nor the watcher can date a line.
-
-        Codex and Antigravity events carry no clock of their own. Live, the
-        watcher's own is the right answer — the line really did arrive now. A
-        replay reads the log long afterwards, so its clock is the replay's and
-        not the session's, and a plausible wrong time is worse than a blank.
-        """
-        return not self.has_clock and REPLAYING
-
-    def clock(self) -> datetime | None:
-        """Our own clock, for the events that carry none of their own."""
-        return None if self.timeless else datetime.now().astimezone()
-
-    def elapsed(self) -> str:
-        """From the start to the last closing event, else to the last event
-        read. Bookkeeping written after the result does not count."""
-        return _elapsed(self.first, self.result_at or self.last)
-
-    def totals(self) -> str:
-        """The counters line. Cost comes last on purpose: the pinned footer is
-        cut to the pane's columns, and a narrow pane should lose the cost
-        rather than the elapsed time and the turns."""
-        cost = cost_wording(self.engine, self.cost_kind, "footer", self.cost)
-        ctx = " \u00b7 ".join(ctx_parts(self.context, self.cached, self.inputs))
-        return (
-            f"{self.elapsed()} \u00b7 {self.turns} turns \u00b7 {self.tools} tools"
-            f" \u00b7 {self.output / 1000:.1f}k out \u00b7 {self.thinking / 1000:.1f}k think"
-            f" \u00b7 {ctx}"
-            f" \u00b7 {cost} \u00b7 {watcher_cost()}"
-        )
-
-    def finished_at(self) -> str:
-        """When the session ended, in local time. Only call it once it has."""
-        return f"finished {self.finished.astimezone().strftime('%H:%M')}"
+        super().__init__(name, title_of=bd_title)
 
     def phase_line(self) -> str:
-        """The live footer's last line: the phase, or that the session ended.
-
-        A watcher left running showed Alice's October 2 review as `working`
-        two days after it finished, because nothing in the stream marked a
-        session as over. The age is what the watcher is waiting through, so
-        the renderings that outlive the wait \u2014 the plain footer, --replay \u2014
-        print `finished_at` alone instead.
-        """
-        if not self.finished:
-            return self.phase or "working"
-        return (
-            f"{self.finished_at()} \u00b7 {age_since(self.finished)} ago"
-            " \u00b7 waiting for the next session"
-        )
-
-    def lookup_title(self) -> None:
-        """Resolve the bead's summary once per bead; the header repaints often.
-
-        Tried once whether or not it works, and silent when it does not: `bd`
-        may be absent and it sits on a database another agent can be holding.
-        The attach-time header calls this from outside feed's never-raise
-        guard, so a failure here would otherwise take the watcher down before
-        it had printed anything at all.
-        """
-        if not self.bead or self.looked_up == self.bead:
-            return
-        self.looked_up = self.bead
-        try:
-            shown = subprocess.run(
-                ["bd", "show", self.bead],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            ).stdout.splitlines()
-        except Exception:  # noqa: BLE001 - observability must never raise
-            return
-        if shown:
-            self.title = shown[0].split("\u00b7", 1)[-1].split("[")[0].strip()
-
-    def header_lines(self, width: int | None = None) -> list[str]:
-        """The two header rows, shared by the plain header and the --tui pane.
-
-        The label ends the second row and stays whole: in a pane narrower
-        than the row, the session name is shortened first.
-        """
-        title = f" {AGENT} \u00b7 {self.bead or 'no bead yet'}"
-        if self.title:
-            title += f" \u00b7 {self.title}"
-        started = self.first.astimezone().strftime("%H:%M:%S") if self.first else "?"
-        tail = f" \u00b7 started {started} \u00b7 {self.label}"
-        head = f" session {self.name}"
-        if width is not None and len(head) + len(tail) > width:
-            # Shorten the part before the label, and keep the label whole.
-            head = head[: max(width - len(tail) - 1, 0)] + "\u2026"
-        return [title, head + tail]
+        return _render.phase_line(self)
 
     def header(self) -> None:
-        """The one-shot plain-stream header (non-TUI mode)."""
-        self.lookup_title()
-        print(RULE)
-        for row in self.header_lines():
-            print(row)
-        print(RULE, flush=True)
-        self.announced = True
+        _RENDERER.header(self)
 
     def footer(self) -> None:
-        if not self.turns:
-            return
-        print(RULE)
-        print(f" {self.bead or 'no bead'} \u00b7 {self.totals()}")
-        if self.finished:
-            print(f" {self.finished_at()}")
-        elif self.phase:
-            print(f" last: {self.phase}")
-        print(RULE, flush=True)
+        _RENDERER.footer(self)
+
+
+class Pinned(_render.Pinned):
+    """watcher.render.Pinned drawing SESSION."""
+
+    def __init__(self, enabled: bool) -> None:
+        super().__init__(enabled, session_of=lambda: SESSION)
+
+
+class _Renderer(Renderer):
+    """The Renderer whose screen is PINNED and whose held line is _last."""
+
+    def __init__(self) -> None:
+        pass
+
+    pinned = property(lambda self: PINNED)
+    last = property(lambda self: _last)
+
+
+class _Watcher(Watcher):
+    """The Watcher whose state is the module variables."""
+
+    def __init__(self) -> None:
+        self.title_of = bd_title
+
+    @property
+    def agent(self) -> str:
+        return AGENT
+
+    @agent.setter
+    def agent(self, value: str) -> None:
+        global AGENT
+        AGENT = value
+
+    @property
+    def replaying(self) -> bool:
+        return REPLAYING
+
+    @replaying.setter
+    def replaying(self, value: bool) -> None:
+        global REPLAYING
+        REPLAYING = value
+
+    @property
+    def session(self) -> Session:
+        return SESSION
+
+    @session.setter
+    def session(self, value: Session) -> None:
+        global SESSION
+        SESSION = value
+
+    prefix = property(lambda self: PREFIX)
+    beads = property(lambda self: BEADS)
+    costs = property(lambda self: COSTS)
+    unpriced = property(lambda self: UNPRICED_SESSIONS)
+
+    def new_session(self, name: str = "") -> Session:
+        return Session(name)
+
+    def estimate(self, provider: str, model: str, **counts):
+        return estimate(provider, model, **counts)
 
 
 SESSION = Session()
-
-# The --tui style of the @<provider> part of the label, so that a session
-# routed to another provider stands out.
-PROVIDER_STYLE = "bold magenta"
-
-
-def header_rows(width: int | None = None) -> list:
-    """The header rows as Rich Text for --tui, with the provider styled."""
-    from rich.text import Text
-
-    rows = [
-        Text(row, no_wrap=True, overflow="ellipsis")
-        for row in SESSION.header_lines(width)
-    ]
-    label = SESSION.label
-    harness = label.split("/", 1)[0]
-    if "@" in harness:
-        # The label ends the row whole, so its place is counted from the end.
-        base = len(rows[1].plain) - len(label)
-        rows[1].stylize(PROVIDER_STYLE, base + harness.index("@"), base + len(harness))
-    return rows
-
-
-class Pinned:
-    """Header, body and footer drawn by rich.Live over a Layout (--tui only).
-
-    Decision (Robert, 2026-10-14): the first version confined the terminal's
-    own scroll region to the body and hand-drew the header and footer around
-    it. Its resize-signal handler repainted from inside a signal, re-entered a
-    half-finished write and crashed both watchers (RuntimeError: reentrant
-    call inside BufferedWriter). Rich owns the screen instead and handles
-    resizes itself. The cost is terminal scrollback and mouse selection of the
-    body; the whole session stays in the .jsonl log and --replay prints it.
-
-    Plain mode stays stdlib and never imports rich: it is imported here, on
-    the --tui path only. Inactive unless stdout is a tty: as a pipeline stage
-    in run.sh, or piped to a file, escape codes would be noise.
-    """
-
-    HEADER_ROWS = 4
-    FOOTER_ROWS = 3
-    # Body lines kept in memory. The screen shows the newest that fit.
-    BODY_LINES = 500
-
-    def __init__(self, enabled: bool) -> None:
-        self.enabled = enabled and sys.stdout.isatty()
-        self.body: deque = deque(maxlen=self.BODY_LINES)
-        self.live = None
-        self.layout = None
-        self.size = None
-        self.dirty = False
-        self.painted_at = time.monotonic()
-
-    def start(self, console=None) -> None:
-        if not self.enabled:
-            return
-        from rich.console import Console, Group
-        from rich.layout import Layout
-        from rich.live import Live
-        from rich.rule import Rule
-        from rich.text import Text
-
-        def line(text: str, style: str | None = None) -> Text:
-            styled = Text(text, no_wrap=True, overflow="ellipsis")
-            if style:
-                # Clock and phase stay plain, so the columns still scan alike.
-                styled.stylize(style, LABEL_COLUMN)
-            return styled
-
-        def header(console, options):
-            yield Group(Rule(), *header_rows(options.max_width), Rule())
-
-        def footer(console, options):
-            yield Group(
-                Rule(),
-                line(f" {SESSION.totals()}"),
-                line(f" {SESSION.phase_line()}"),
-            )
-
-        def body(console, options):
-            # Newest lines that fit: the Layout hands the region's height down.
-            rows = options.height or console.height
-            for text, style in list(self.body)[-rows:]:
-                yield line(text, style)
-
-        class Pane:
-            """Rich draws this at every refresh, so the region reads SESSION
-            as it is then rather than as it was at start."""
-
-            def __init__(self, render) -> None:
-                self.render = render
-
-            def __rich_console__(self, console, options):
-                return self.render(console, options)
-
-        self.layout = Layout()
-        self.layout.split_column(
-            Layout(Pane(header), name="header", size=self.HEADER_ROWS),
-            Layout(Pane(body), name="body"),
-            Layout(Pane(footer), name="footer", size=self.FOOTER_ROWS),
-        )
-        self.live = Live(
-            self.layout,
-            console=console or Console(),
-            screen=True,
-            auto_refresh=False,
-        )
-        self.live.start()
-        self.size = self.live.console.size
-
-    def stop(self) -> None:
-        """Restore the terminal: leave the alternate screen, show the cursor."""
-        if self.live is not None:
-            self.live.stop()
-            self.live = None
-
-    def add(self, text: str, style: str | None = None) -> None:
-        """Append one body line, or print it where there is no screen.
-
-        `style` is a rich style for the line from its label onwards. Plain
-        mode ignores it: escape codes there would be noise.
-        """
-        if self.live is None:
-            print(text, flush=True)
-            return
-        self.body.append((text, style))
-        # Painted by the next tick: a catch-up or a burst of events adds many
-        # lines at once, and only the last screen would ever be seen.
-        self.dirty = True
-
-    def tick(self) -> None:
-        """Repaint if lines arrived, the terminal resized, or REPAINT_SECONDS passed.
-
-        One line of the footer moves on its own: the age of a finished
-        session. Nothing else does \u2014 every other value is folded from an
-        event, and an event marks the screen dirty through `add`. The
-        REPAINT_SECONDS case is the fallback for a watcher with nothing to
-        read. A resize repaints at once, since Rich only re-measures when it
-        draws.
-        """
-        if self.live is None:
-            return
-        stale = time.monotonic() - self.painted_at >= REPAINT_SECONDS
-        if self.dirty or stale or self.live.console.size != self.size:
-            self.draw()
-
-    def draw(self) -> None:
-        """Repaint the screen from SESSION's current state."""
-        if self.live is None:
-            return
-        self.painted_at = time.monotonic()
-        self.dirty = False
-        self.size = self.live.console.size
-        self.live.refresh()
-
-
 PINNED = Pinned(enabled=False)
+_last: list = [None, 0, ""]
+_RENDERER = _Renderer()
+_WATCHER = _Watcher()
+
+
+def bead_in(command: str) -> str | None:
+    """The bead a command names beyond doubt, for the prefix of use_prefix
+    (watcher.classify.bead_in)."""
+    return _classify_mod.bead_in(command, BEADS)
 
 
 # The classification lives in watcher/classify.py. These wrappers keep the old
@@ -608,18 +276,9 @@ def classify(block: dict) -> tuple[str, str, str]:
     return _classify_mod.classify(block, SESSION.cwd)
 
 
-_last: list = [None, 0, ""]
-
-# Where the label starts in a body line: the eight-wide clock, two spaces, the
-# nine-wide phase marker and one space, as `_write` lays them out.
-LABEL_COLUMN = 8 + 2 + 9 + 1
-
-# The agent's own voice reads apart from its tool calls (--tui only): what it
-# says to the reader, and that it is thinking.
-LINE_STYLES = {
-    "says": "italic bright_cyan",
-    "thinking": "italic #ffbf00",
-}
+def header_rows(width: int | None = None) -> list:
+    """The header rows of SESSION as Rich Text (watcher.render.header_rows)."""
+    return _render.header_rows(SESSION, width)
 
 
 def _write(
@@ -630,392 +289,47 @@ def _write(
     repeats: int,
     style: str | None = None,
 ) -> None:
-    marker = f"PHASE {phase}" if phase != "-" else "       "
-    tail = f"  \u00d7{repeats}" if repeats > 1 else ""
-    # A line whose event carried no clock, on a replay that cannot supply one,
-    # keeps the column and leaves it blank: HH:MM:SS is eight wide.
-    PINNED.add(
-        f"{stamp or '':8}  {marker:9} {label:16} {detail}{tail}",
-        style,
-    )
-
-
-def emit(
-    stamp: str | None,
-    phase: str,
-    label: str,
-    detail: str,
-    style: str | None = None,
-) -> None:
-    """Print one line, collapsing an identical repeat into a xN counter.
-
-    Distinct work must look distinct and repeated work must look repeated —
-    otherwise a reader cannot tell a busy session from a stuck one. `style`
-    overrides the label's own --tui style.
-    """
-    key = (phase, label, detail, style or LINE_STYLES.get(label))
-    if key == _last[0]:
-        _last[1] += 1
-        return
-    flush_pending()
-    _last[0], _last[1], _last[2] = key, 1, stamp
+    _RENDERER.write(stamp, phase, label, detail, repeats, style)
 
 
 def flush_pending() -> None:
-    if _last[0] is not None:
-        phase, label, detail, style = _last[0]
-        _write(_last[2], phase, label, detail, _last[1], style)
-        _last[0] = None
-
-
-def stamp_of(event: dict) -> str | None:
-    """The event's own clock where it has one, else ours — or none at all.
-
-    Assistant events carry an ISO `timestamp` and the session line a `started`;
-    system events mostly carry neither, and Codex events never do. Preferring
-    the event's makes --replay show when things actually happened rather than
-    when they were read back. Where the event has none, `Session.clock` says
-    whether ours is worth printing in its place.
-    """
-    raw = event.get("timestamp") or event.get("started")
-    if not raw:
-        return None if SESSION.timeless else time.strftime("%H:%M:%S")
-    try:
-        parsed = datetime.fromisoformat(raw)
-    except ValueError:
-        return time.strftime("%H:%M:%S")
-    return parsed.astimezone().strftime("%H:%M:%S")
-
-
-def status_tick() -> None:
-    """A compact totals line every STATUS_SECONDS, so a long bead still shows
-    progress between tool calls."""
-    if time.monotonic() - SESSION.status_at < STATUS_SECONDS:
-        return
-    SESSION.status_at = time.monotonic()
-    flush_pending()
-    PINNED.add(f"       \u22ef {SESSION.totals()} \u00b7 {SESSION.phase_line()}")
-
-
-def close(event: dict) -> None:
-    """Fold a Claude or fw closing result event into SESSION and COSTS.
-
-    Kept for its callers: `track` already sends this event, like any other
-    line of such a log, through the session's reporter, without printing.
-    """
-    if has_reporter():
-        report(event, show=False)
-
-
-def start_line(event: dict) -> None:
-    """Fold run.sh's `loop.session` line, the first line of every new log.
-
-    It carries the three things no engine's own stream carries for both of
-    them: which engine wrote the log, the model run.sh passed on the command
-    line (Codex's JSON names none, even when -m was given), and the wall-clock
-    start (Codex's events carry no timestamps at all). A log with no such line
-    was written before run.sh had engines, and reads as Claude. A log written
-    before lpe-wh5 calls the line `ralph.session`, and reads the same.
-    """
-    SESSION.engine = event.get("engine") or "claude"
-    SESSION.model = event.get("model") or ""
-    SESSION.reporter = None
-    if SESSION.engine in NO_FIGURE_ENGINES:
-        UNPRICED_SESSIONS[SESSION.name] = SESSION.engine
-    raw = event.get("started")
-    if not raw:
-        return
-    try:
-        SESSION.first = SESSION.first or datetime.fromisoformat(raw)
-    except ValueError:
-        pass
-
-
-def close_agy(event: dict) -> None:
-    """Fold an Antigravity closing result event into SESSION and COSTS.
-
-    Kept for its callers: `track` already sends this event, like any other
-    line of such a log, through the session's reporter, without printing.
-    """
-    if has_reporter():
-        report(event, show=False)
-
-
-def note_bead(command: str) -> None:
-    """Take the bead a command names, if no earlier command named one.
-
-    First one wins: Ralph opens with his claim and Alice with her `Review
-    round <n> started` note, and both go on to mention other beads that must
-    not move the header. The fold counts the tool calls, so this counts none.
-    """
-    if not SESSION.bead:
-        SESSION.bead = bead_in(command)
-
-
-def has_reporter() -> bool:
-    """Whether SESSION's engine has a reporter in watcher/reporters."""
-    return SESSION.engine in REPORTERS
-
-
-def report(event: dict, show: bool) -> None:
-    """Fold, and with `show` print, one raw line through the session's reporter."""
-    if SESSION.reporter is None:
-        SESSION.reporter = reporter_for(
-            SESSION.engine, estimate=estimate, cwd=SESSION.cwd, model=SESSION.model
-        )
-    events = SESSION.reporter.feed(event)
-    clock_tick()
-    take(events, show)
-
-
-def clock_tick() -> None:
-    """Move `last` to our own clock for an engine whose events carry none.
-
-    Without it the footer's elapsed time would stick at `?` for the whole run.
-    A replay has no clock (Session.timeless) and leaves `last` alone.
-    """
-    if not SESSION.has_clock and (moment := SESSION.clock()):
-        SESSION.last = moment
-
-
-def session_line(event: dict, kind: str, show: bool) -> None:
-    """Fold, and with `show` print, run.sh's session line.
-
-    `track` reads the engine and the model from it first, and then the line
-    goes to a reporter of that engine: a Codex log has no init event, so its
-    reporter makes the session line its marker. The reporter that reads the
-    engine's own lines is built at the first of them.
-    """
-    track(event, kind)
-    if has_reporter():
-        reporter = reporter_for(SESSION.engine, cwd=SESSION.cwd, model=SESSION.model)
-        take(reporter.feed(event), show)
-
-
-def flush_reporter() -> None:
-    """At the end of a log, take what the session's reporter still holds."""
-    if SESSION.reporter is not None:
-        take(SESSION.reporter.flush(), show=True)
-
-
-def take(events: list, show: bool) -> None:
-    """Fold the shared events of one raw line, then the watcher's own side,
-    then print them.
-
-    Each pass reads every event before the next starts, so the header that
-    a line's first tool call can print already names the bead of a later
-    block in the same line.
-    """
-    for event in events:
-        fold(SESSION, event)
-    for event in events:
-        if isinstance(event, shared.ToolCall) and event.command:
-            note_bead(event.command)
-        elif isinstance(event, shared.Closed):
-            if event.cost is not None:
-                COSTS[SESSION.name] = event.cost
-            elif event.cost_kind == "unknown":
-                COSTS.pop(SESSION.name, None)
-    if show:
-        for event in events:
-            show_event(event)
-
-
-def show_event(event: shared.Event) -> None:
-    """Print one shared event with the line it has always had."""
-    stamp = stamp_of({"timestamp": event.stamp})
-    if isinstance(event, shared.ToolCall):
-        tool_line(stamp, event.phase, event.label, event.detail, event.style)
-    elif isinstance(event, shared.Text):
-        say(stamp, event.text)
-    elif isinstance(event, shared.Thinking):
-        think(stamp, event.text)
-    elif isinstance(event, shared.Marker):
-        emit(stamp, "-", SESSION_MARK, SESSION.label)
-    elif isinstance(event, shared.Notice):
-        emit(stamp, "-", event.label, event.text)
-    elif isinstance(event, shared.Closed):
-        # The footer has just gained the final usage and turned over to
-        # `finished`, and no body line is coming to repaint it.
-        PINNED.draw()
+    _RENDERER.flush_pending()
 
 
 def track(event: dict, kind: str) -> None:
-    """Fold one event into SESSION's totals.
-
-    Every piece of session state is updated here and nowhere else, so a watcher
-    that attaches partway through can replay the log through this alone and
-    reach the same header the printing path would have produced. run.sh's
-    session line is read here; every other line goes through `report`, whose
-    fold is in watcher/core.py. An engine with no reporter folds nothing more.
-    """
-    if kind in SESSION_KINDS:
-        start_line(event)
-    elif has_reporter():
-        report(event, show=False)
+    """Fold one event into SESSION's totals (Watcher.track)."""
+    _WATCHER.track(event, kind)
 
 
-def tool_line(
-    stamp: str | None,
-    phase: str,
-    label: str,
-    detail: str,
-    style: str | None = None,
-) -> None:
-    """Print one classified tool call, and move the header and phase with it.
-
-    Shared by both engines: a Claude tool_use block and a Codex
-    `command_execution` item differ only in how the command is reached.
-    """
-    if phase != "-":
-        SESSION.phase = f"PHASE {phase} {label}"
-    if PINNED.enabled:
-        # Pinned mode keeps the header on screen; the inline one would be a
-        # body line, which is exactly what scrolls away.
-        SESSION.lookup_title()
-    elif (
-        not SESSION.announced and SESSION.first and (SESSION.bead or SESSION.tools >= 6)
-    ):
-        SESSION.header()
-    emit(stamp, phase, label, detail, style)
+def close(event: dict) -> None:
+    """Fold a Claude or fw closing result event into SESSION and COSTS."""
+    track(event, "result")
 
 
-def say(stamp: str | None, text: str) -> None:
-    """Print the agent's own narration, often the clearest signal of all."""
-    if collapsed := " ".join(text.split()):
-        emit(stamp, "-", "says", collapsed[:96])
-
-
-def think(stamp: str | None, text: str) -> None:
-    """Print a thinking block: its text where the log keeps it, else a mark.
-
-    Claude Code's stream often carries the block with its text redacted, so
-    the line then says only that the agent thought before its next step.
-    Consecutive marks collapse into one line with a xN counter.
-    """
-    emit(stamp, "-", "thinking", " ".join(text.split())[:96] or "…")
+def close_agy(event: dict) -> None:
+    """Fold an Antigravity closing result event into SESSION and COSTS."""
+    track(event, "result")
 
 
 def handle(event: dict) -> None:
-    kind = event.get("type") or event.get("event")
-    if kind in SESSION_KINDS:
-        session_line(event, kind, show=True)
-    elif has_reporter():
-        report(event, show=True)
-    warn_no_reporter()
+    """Fold and print one parsed line (Watcher.read with the renderer)."""
+    _WATCHER.read(event, show=True, renderer=_RENDERER)
 
 
 def tally(event: dict) -> None:
     """`handle` with the printing left out, for the catch-up."""
-    kind = event.get("type") or event.get("event")
-    if kind in SESSION_KINDS:
-        session_line(event, kind, show=False)
-    else:
-        track(event, kind)
-
-
-def warn_no_reporter() -> None:
-    """Say once per log that its engine has no reporter, so the rest is ignored."""
-    if has_reporter() or SESSION.warned:
-        return
-    SESSION.warned = True
-    flush_pending()
-    PINNED.add(f"no reporter for engine {SESSION.engine}")
+    _WATCHER.read(event)
 
 
 def feed(line: str, act=handle) -> None:
     """Fold one JSON line into SESSION, swallowing anything it throws.
 
-    A partial trailing line is normal (the file is appended to while we read
-    it), and a classification bug must never propagate: when this runs as a
-    pipeline stage, an exception here breaks the pipe and kills the session it
-    is only supposed to be watching. That is why the guard lives here, once,
-    and every path that reads a line comes through it — `act` is `handle` for
-    the live stream and `tally` for the catch-up.
+    `act` is `handle` for the live stream and `tally` for the catch-up.
     """
     try:
         act(json.loads(line))
     except Exception:  # noqa: BLE001,S110 - observability must never raise
         pass
-
-
-def catch_up(fp) -> str:
-    """Fold a log's existing lines into SESSION without printing any of them.
-
-    A watcher is opened long after the session started, so the init event
-    carrying the model and the claim carrying the bead are already far above
-    the live edge. Reading them through `track` alone gives the header its
-    three values and the session its real start time, while what gets PRINTED
-    still begins at the edge, which is why the reader opened it.
-
-    Returns the unfinished trailing line for `drain` to carry: the file is
-    appended to while this reads it, so seeking to the end afterwards would
-    skip whatever arrived in between.
-
-    Read a line at a time rather than through `drain`, whose single `fp.read()`
-    is sized for the delta between two polls: a session log is megabytes by the
-    time anyone attaches, and holding all of it at once costs this long-lived
-    process several times the memory for no gain.
-    """
-    tail = ""
-    for line in fp:
-        if not line.endswith("\n"):
-            tail = line  # the live edge, mid-write; `drain` finishes it
-            break
-        feed(line, tally)
-    return tail
-
-
-def announce() -> None:
-    """Paint the header as soon as the catch-up has something to put in it.
-
-    Waiting for the next tool call to trigger it would leave the header
-    reporting the attach for as long as the session stays quiet, which is the
-    bug. Pinned mode repaints unconditionally: its block is still showing the
-    log before this one, and holding the old bead there until the new session
-    happens to speak is the same staleness by another route. It also needs the
-    title resolved explicitly, where plain mode's one-shot header resolves it
-    on the way through.
-    """
-    if PINNED.enabled:
-        SESSION.lookup_title()
-        PINNED.draw()
-    elif SESSION.first and not SESSION.announced:
-        SESSION.header()
-
-
-def drain(fp, buffer: str) -> str:
-    """Process whole lines from fp, returning the unfinished tail.
-
-    A partial trailing line is normal — the file is being appended to while we
-    read it — so an undecodable tail is buffered and retried rather than
-    reported as an error.
-    """
-    buffer += fp.read()
-    while "\n" in buffer:
-        line, buffer = buffer.split("\n", 1)
-        if line.strip():
-            feed(line)
-    return buffer
-
-
-def pump(fp) -> None:
-    """Drain fp until EOF. Same code for a live pipe and a finished file."""
-    while line := fp.readline():
-        if line.strip():
-            feed(line)
-
-
-def replay(path: Path) -> None:
-    global SESSION, REPLAYING
-    REPLAYING = True
-    SESSION = Session(path.name)
-    with open(path, encoding="utf-8", errors="replace") as fp:
-        pump(fp)
-    flush_reporter()
-    flush_pending()
-    PINNED.stop()
-    SESSION.footer()
 
 
 def cost_note(summary: dict, *, cost_kind: str | None, reports_tools: bool) -> str:
@@ -1045,7 +359,108 @@ def summarize(path: Path) -> dict:
     return summary
 
 
-def follow(path_of, *, from_start: bool = False) -> None:
+# End of the backward-compatible wrappers.
+
+
+def _pair(
+    watcher: Watcher | None, renderer: Renderer | None
+) -> tuple[Watcher, Renderer, Watcher | None, Renderer | None]:
+    """The watcher and renderer to use, and the pair to hand the readers.
+
+    With neither given, the readers get (None, None) and go through `feed`,
+    which the old tests replace.
+    """
+    used = (watcher or _WATCHER, renderer or _RENDERER)
+    if watcher is None and renderer is None:
+        return (*used, None, None)
+    return (*used, *used)
+
+
+def catch_up(fp, watcher: Watcher | None = None) -> str:
+    """Fold a log's existing lines into the session without printing any.
+
+    A watcher is opened long after the session started, so the init event
+    carrying the model and the claim carrying the bead are already far above
+    the live edge. Folding them alone gives the header its three values and
+    the session its real start time, while what gets PRINTED still begins at
+    the edge, which is why the reader opened it.
+
+    Returns the unfinished trailing line for `drain` to carry: the file is
+    appended to while this reads it, so seeking to the end afterwards would
+    skip whatever arrived in between.
+
+    Read a line at a time rather than through `drain`, whose single `fp.read()`
+    is sized for the delta between two polls: a session log is megabytes by the
+    time anyone attaches, and holding all of it at once costs this long-lived
+    process several times the memory for no gain.
+    """
+    tail = ""
+    for line in fp:
+        if not line.endswith("\n"):
+            tail = line  # the live edge, mid-write; `drain` finishes it
+            break
+        if watcher is None:
+            feed(line, tally)
+        else:
+            watcher.feed(line, show=False)
+    return tail
+
+
+def drain(
+    fp,
+    buffer: str,
+    watcher: Watcher | None = None,
+    renderer: Renderer | None = None,
+) -> str:
+    """Process whole lines from fp, returning the unfinished tail.
+
+    A partial trailing line is normal — the file is being appended to while we
+    read it — so an undecodable tail is buffered and retried rather than
+    reported as an error.
+    """
+    buffer += fp.read()
+    while "\n" in buffer:
+        line, buffer = buffer.split("\n", 1)
+        if line.strip():
+            _read_line(line, watcher, renderer)
+    return buffer
+
+
+def pump(fp, watcher: Watcher | None = None, renderer: Renderer | None = None) -> None:
+    """Drain fp until EOF. Same code for a live pipe and a finished file."""
+    while line := fp.readline():
+        if line.strip():
+            _read_line(line, watcher, renderer)
+
+
+def _read_line(line: str, watcher: Watcher | None, renderer: Renderer | None) -> None:
+    if watcher is None:
+        feed(line)
+    else:
+        watcher.feed(line, renderer=renderer)
+
+
+def replay(
+    path: Path, watcher: Watcher | None = None, renderer: Renderer | None = None
+) -> None:
+    watcher, renderer, down_w, down_r = _pair(watcher, renderer)
+    watcher.replaying = True
+    watcher.open_log(path.name)
+    with open(path, encoding="utf-8", errors="replace") as fp:
+        pump(fp, down_w, down_r)
+    watcher.flush(renderer)
+    renderer.flush_pending()
+    renderer.pinned.stop()
+    renderer.footer(watcher.session)
+
+
+def follow(
+    path_of,
+    *,
+    from_start: bool = False,
+    watcher: Watcher | None = None,
+    renderer: Renderer | None = None,
+) -> None:
     """Tail whatever path_of() returns, restarting when it moves.
 
     Prints from the end by default, like `tail -f`: a session log is hundreds
@@ -1054,29 +469,29 @@ def follow(path_of, *, from_start: bool = False) -> None:
     above the edge are still COUNTED, by `catch_up`, or the header would report
     the attach rather than the session. --from-start prints them too.
 
-    Each target gets its own SESSION, so a watcher left running through a
+    Each target gets its own session, so a watcher left running through a
     `current.jsonl` rollover reports the log it is watching now.
     """
-    global SESSION
+    watcher, renderer, down_w, down_r = _pair(watcher, renderer)
     while True:
         target = path_of()
         if target is None:
             # No log yet: still paint, or --tui shows a blank screen until one.
-            PINNED.tick()
+            renderer.pinned.tick()
             time.sleep(POLL_SECONDS)
             continue
-        flush_reporter()
-        PINNED.add(f"\u2500\u2500 watching {target.name} \u2500\u2500")
-        flush_pending()  # the previous log's held line, under its own clock
-        SESSION = Session(target.name)
+        watcher.flush(renderer)
+        renderer.add(f"\u2500\u2500 watching {target.name} \u2500\u2500")
+        renderer.flush_pending()  # the previous log's held line, under its own clock
+        watcher.open_log(target.name)
         with open(target, encoding="utf-8", errors="replace") as fp:
-            buffer = "" if from_start else catch_up(fp)
-            announce()
-            warn_no_reporter()
+            buffer = "" if from_start else catch_up(fp, down_w)
+            renderer.announce(watcher.session)
+            renderer.warn_no_reporter(watcher.session)
             while path_of() == target:
-                buffer = drain(fp, buffer)
-                status_tick()
-                PINNED.tick()
+                buffer = drain(fp, buffer, down_w, down_r)
+                renderer.status_tick(watcher.session)
+                renderer.pinned.tick()
                 time.sleep(POLL_SECONDS)
 
 
@@ -1113,8 +528,7 @@ def main(argv: list | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    global AGENT
-    AGENT = args.agent or agent_name(LOG_DIR)
+    _WATCHER.agent = args.agent or agent_name(LOG_DIR)
     use_prefix(args.prefix)
     if args.summary:
         # stdout carries the JSON that run.sh parses, so the warning goes to
@@ -1144,7 +558,7 @@ def main(argv: list | None = None) -> int:
 def run(args) -> int:
     if args.file == Path("-"):
         pump(sys.stdin)
-        flush_reporter()
+        _WATCHER.flush(_RENDERER)
         return 0
     if args.file:
         replay(args.file) if args.replay else follow(
