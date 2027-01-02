@@ -248,7 +248,6 @@ def test_rex_opens_all_panes_in_order_without_jq(tmp_path):
     assert words["b0"] == [
         "LOOP_ENGINE=claude",
         "LOOP_MODEL=claude-opus-5-5",
-        "LOOP_STREAM_LOG=1",
         "LOOP_SHOW_BEAD=1",
         "LOOP_LOG_DIR=/tmp/proj-test-a-sessions",
         "loop",
@@ -453,8 +452,8 @@ def test_harness_version_launches_through_uvx(tmp_path):
     ]
     assert words["test-a queue"][:4] == uvx
     assert words["test-a watcher"][1:5] == uvx
-    assert words["test-b"][5:9] == uvx
-    assert words["test-b"][9:11] == ["run", "reviewer"]
+    assert words["test-b"][4:8] == uvx
+    assert words["test-b"][8:10] == ["run", "reviewer"]
 
 
 @pytest.mark.parametrize(
@@ -736,7 +735,6 @@ def test_every_pane_command_parses_and_round_trips(
             assert assigns == {
                 "LOOP_ENGINE": engine,
                 "LOOP_MODEL": model,
-                "LOOP_STREAM_LOG": "1",
                 "LOOP_SHOW_BEAD": "1",
                 "LOOP_LOG_DIR": layout.log_dir(project, values[role]["name"]),
             }

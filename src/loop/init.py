@@ -33,8 +33,8 @@ import sys
 from pathlib import Path
 
 from loop import config, resources
+from loop.engines import ENGINES
 from loop.layout import VALID_MODEL
-from loop.run import ENGINES
 
 INTERACTIVE_BEGIN = "<!-- BEGIN LOOP INTERACTIVE -->"
 INTERACTIVE_END = "<!-- END LOOP INTERACTIVE -->"

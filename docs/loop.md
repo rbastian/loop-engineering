@@ -132,6 +132,7 @@ The `loop` package lives in `src/loop/`. `uv tool install` puts the `loop` comma
 |---|---|
 | `cli.py` | The `loop` command. It dispatches to the subcommands `config`, `init`, `layout`, `queue`, `resume`, `run` and `watch`. |
 | `run.py` | `loop run <coder\|reviewer>`: the loop. It polls beads for work assigned to one agent name and starts one headless session per iteration. |
+| `engines.py` | The engine adapter: it resolves the engine and the model of a role, checks the prerequisites of `fw` and `freehand`, builds the agent command of a session, and finds the review method of each engine in a session log. |
 | `init.py` | `loop init`: sets up a project and creates both worktrees. See [Install in a project](#install-in-a-project). |
 | `layout.py` | `loop layout`: opens both loops, both queues, both watchers and the Beads list in Rex, or prints their commands. |
 | `queue.py` | `loop queue <agent>`: one agent's in-progress, ready and blocked beads. |
@@ -269,10 +270,10 @@ To start a loop by hand, run `loop run` with the role from the agent's worktree.
 
 ```bash
 cd ../<name>-ralph
-LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/<name>-ralph-sessions loop run coder
+LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/<name>-ralph-sessions loop run coder
 
 cd ../<name>-alice
-LOOP_STREAM_LOG=1 LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/<name>-alice-sessions loop run reviewer
+LOOP_SHOW_BEAD=1 LOOP_LOG_DIR=/tmp/<name>-alice-sessions loop run reviewer
 ```
 
 `--project <dir>` names the primary checkout, and `--prompt <file>` names another prompt file. Prompt changes take effect at the next session, because `loop run` reads the prompt and the overlay again before each session.
@@ -317,8 +318,7 @@ Use your coder or reviewer name in place of Ralph. Leave out `--watch` to print 
 
 | Variable | Effect |
 |---|---|
-| `LOOP_STREAM_LOG=1` | Write each session as JSONL to `$LOOP_LOG_DIR`, with a `current.jsonl` link to the newest log. After each session, also append a cost note to the bead. |
-| `LOOP_LOG_DIR` | The log directory. The default is `/tmp/loop-sessions`. Give each agent its own. |
+| `LOOP_LOG_DIR` | The log directory. The default is `/tmp/loop-sessions`. Give each agent its own. Stream logging is always on: `loop run` writes each session as JSONL to this directory, with a `current.jsonl` link to the newest log, and after each session appends a cost note to the bead. |
 | `LOOP_SHOW_BEAD=1` | Print `bd show` for each in-progress bead between sessions. |
 | `LOOP_SESSION_TIMEOUT` | The wall-clock limit per session. The default is `2h`. The value is a whole number with an optional suffix `s`, `m`, `h` or `d`. `0` means no limit. Any other value stops the loop at startup. See [Session time limit](#session-time-limit). |
 | `LOOP_KEEP_AWAKE=1` | Run each session under `caffeinate -i`, so that the Mac does not idle-sleep during a session. It is off by default. Without `caffeinate` on `PATH`, the loop prints one warning and runs without it. |
@@ -334,7 +334,7 @@ Before lpe-wh5, these variables started with `RALPH_`. `loop run` and `loop watc
 
 | Old name | New name |
 |---|---|
-| `RALPH_STREAM_LOG` | `LOOP_STREAM_LOG` |
+| `RALPH_STREAM_LOG` | None. Stream logging is always on. |
 | `RALPH_LOG_DIR` | `LOOP_LOG_DIR` |
 | `RALPH_SHOW_BEAD` | `LOOP_SHOW_BEAD` |
 | `RALPH_SESSION_TIMEOUT` | `LOOP_SESSION_TIMEOUT` |
@@ -368,7 +368,7 @@ The rows have these values:
 | `harness` | The label in the same form as the watcher: `cc/<model>` on `claude`, `codex/<model>` on `codex` (`codex/codex default` with no model), `agy/<model>` on `agy` (`agy/agy default` with no model), `cc@fw/<model>` on `fw`, and `fh/<model>` on `freehand`. |
 | `ship` | `pr, as <GITHUB_ACCOUNT>`. |
 | `prompt` | The prompt file, or `bundled CODER.md` or `bundled REVIEWER.md` for the prompt in the package, and the overlay file. If `LOOP_OVERLAY=none`, the value is `+ no overlay`. |
-| `logs` | `LOOP_LOG_DIR`, or `off` without `LOOP_STREAM_LOG`. |
+| `logs` | `LOOP_LOG_DIR`, or `/tmp/loop-sessions` when it is unset. |
 | `timeout` | `LOOP_SESSION_TIMEOUT`, or `none` for `0`. |
 | `version` | The version of the installed `loop-engineering` package. |
 
@@ -399,7 +399,7 @@ The limit counts wall-clock time, including time while the Mac sleeps. If the Ma
 
 ### Cost notes
 
-An agent cannot record what its own session cost. The cost arrives in the session's closing event, after the agent exits. So `loop run` records it. When `LOOP_STREAM_LOG=1` is set, `loop run` reads the finished log with the watcher's summary code (the same code as `loop watch --summary`) and appends one note to the bead:
+An agent cannot record what its own session cost. The cost arrives in the session's closing event, after the agent exits. So `loop run` records it. Cost notes are always on: after each session, `loop run` reads the finished log in `LOOP_LOG_DIR` (default `/tmp/loop-sessions`) with the watcher's summary code (the same code as `loop watch --summary`) and appends one note to the bead:
 
 ```text
 Session cost: Ralph, cc/claude-opus-5-5, $1.84 est., 12m30s wall, 41 turns, 18.2k out, 3.1k think, 412k ctx
@@ -452,7 +452,7 @@ The `[1m]` suffix belongs to Claude Code, not to the Fireworks model name. It te
 
 Kimi K3.1 Pro has no short alias. Use its full model ID, `accounts/fireworks/models/kimi-k3p1-pro`.
 
-When stream logging is on, the session cost note estimates dollars from `prices.json`. A model without an entry gets `cost unknown (fw)`. To add a price, copy an existing entry in `prices.json`. Use the model ID without `[1m]` as its key. Set `provider` to `fireworks`. Give `input`, `cached_input` and `output` as prices per million tokens. Record the price date in `checked`. The entries for Kimi K3.1 Pro and GLM 5.3 exist from PR #47.
+The session cost note estimates dollars from `prices.json`. A model without an entry gets `cost unknown (fw)`. To add a price, copy an existing entry in `prices.json`. Use the model ID without `[1m]` as its key. Set `provider` to `fireworks`. Give `input`, `cached_input` and `output` as prices per million tokens. Record the price date in `checked`. The entries for Kimi K3.1 Pro and GLM 5.3 exist from PR #47.
 
 The watcher labels an fw session `cc@fw/<model>`. The fw session logs report 0 tokens on each message. The totals arrive only in the final result event. The watcher header shows `0.0k out` during an fw session.
 

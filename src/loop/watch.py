@@ -1,6 +1,6 @@
 """Human-readable live view of a Ralph or an Alice session.
 
-`run.sh` with LOOP_STREAM_LOG=1 writes the session's events to
+`run.sh` writes the session's events to
 $LOOP_LOG_DIR/<timestamp>.jsonl and repoints a `current.jsonl` symlink at it
 each iteration. Two vocabularies reach this file — Claude Code's stream-json
 and `codex exec --json`, since Alice may review on either engine — and run.sh
