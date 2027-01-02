@@ -5,6 +5,7 @@
   loop watch ...    follow or summarize an agent's session log
   loop queue ...    print one agent's beads
   loop run ...      run the coder or reviewer agent loop
+  loop layout ...   open the loop and watcher panes in Rex, or print them
 
 Each subcommand's module is imported only when it runs, so that, for example,
 `loop watch --summary` loads no display code. Everything after the
@@ -22,6 +23,10 @@ COMMANDS = {
     "watch": ("loop.watch", "follow or summarize an agent's session log"),
     "queue": ("loop.queue", "print one agent's beads"),
     "run": ("loop.run", "Run the coder or reviewer agent loop"),
+    "layout": (
+        "loop.layout",
+        "Open the loop and watcher panes in Rex, or print their commands",
+    ),
 }
 
 USAGE = "usage: loop [--version] [--help] {" + ",".join(COMMANDS) + "} ..."
