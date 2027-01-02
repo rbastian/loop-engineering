@@ -14,7 +14,7 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from loop import config
+from loop import cli, config
 
 from ._loop_toml import toml_text
 
@@ -313,7 +313,7 @@ def test_loop_config_command_line(tmp_path):
     assert "Traceback" not in outside.stderr
 
 
-# --- validation and the subcommands (from loop/tests/test_config.py) ---------
+# --- validation and the subcommands -------------------------------------------
 
 VALID = """\
 [project]
@@ -663,13 +663,7 @@ def test_check_exits_1_for_an_invalid_file(tmp_path):
 
 def test_file_option_also_works_after_the_subcommand(tmp_path):
     path = write(tmp_path, VALID)
-    result = subprocess.run(
-        [sys.executable, "-m", "loop.cli", "config", "check", "--file", str(path)],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
+    assert cli.main(["config", "check", "--file", str(path)]) == 0
 
 
 @pytest.mark.parametrize(
@@ -815,7 +809,7 @@ def test_load_raises_config_error_with_the_error_list(tmp_path):
     assert str(info.value) == "\n".join(info.value.errors)
 
 
-# --- each pair of equal paths (from loop/tests/test_properties.py) ------------
+# --- each pair of equal paths --------------------------------------------------
 
 # Each pair: the key that starts the error line, then the key it must differ
 # from.

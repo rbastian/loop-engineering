@@ -1061,7 +1061,7 @@ def test_copy_output_copies_every_byte_to_every_working_sink(chunks, breaks_at):
     assert ("broken-sink" in stderr.getvalue()) == (len(chunks) > breaks_at)
 
 
-# --- AC6: the legacy loop stays as it is --------------------------------------
+# --- AC6: the package reads no legacy harness file ---------------------------
 
 
 def test_the_package_runs_no_watch_py_and_reads_no_harness_stamp():
@@ -1070,7 +1070,7 @@ def test_the_package_runs_no_watch_py_and_reads_no_harness_stamp():
     assert "HARNESS_VERSION" not in text
 
 
-# --- runtime behaviours from the legacy loop/tests/test_run_*.py --------------
+# --- keep-awake, pauses, exit codes, labels and engine flags ------------------
 
 
 def counting_sleep(tmp_path: Path, on_pause: str) -> None:

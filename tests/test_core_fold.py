@@ -593,7 +593,7 @@ def test_an_engine_missing_from_the_map_is_labelled_by_its_own_name():
     assert session.label == "pi/deepseek-v4"
 
 
-# --- core.drain (from loop/tests/test_properties.py) --------------------------
+# --- core.drain ---------------------------------------------------------------
 
 JSON_LINE = st.dictionaries(st.text(), st.one_of(st.text(), st.integers())).map(
     lambda d: json.dumps(d, ensure_ascii=False)

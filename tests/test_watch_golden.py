@@ -4,20 +4,20 @@ Each engine has two hand-written session logs in fixtures/watch/: a full
 session (<engine>.jsonl) and one that stops without a closing event
 (<engine>-crash.jsonl). Beside each log are the stdout of `watch.py --file
 <log> --replay` (<name>.replay.txt) and of `watch.py --summary <log>`
-(<name>.summary.json). The tests run loop/watch.py as a subprocess, the
-entry script and not an imported module, and compare its stdout byte for
+(<name>.summary.json). The tests run `loop watch` as a subprocess, the
+entry point and not an imported module, and compare its stdout byte for
 byte with those files.
 
 An expected file changes only when a bead says so. When one does, rewrite
 the expected files from the logs with
 
-    loop/tests/fixtures/watch/regenerate.sh
+    tests/fixtures/watch/regenerate.sh
 
 which runs from anywhere and uses the same environment as these tests, and
 review the diff before committing it.
 
 The summaries of the full fw and agy logs hold the date of their prices
-(prices_of) from loop/prices.json, so a change to prices.json needs
+(prices_of) from src/loop/data/prices.json, so a change to prices.json needs
 regenerate.sh as well.
 
 The environment keeps the output off the clock, bd and the machine: TZ=UTC,

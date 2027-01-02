@@ -50,13 +50,6 @@ def test_help(flag, capsys):
     assert sorted(listed) == list(SUBCOMMANDS)
 
 
-def test_uv_run_loop_help_lists_every_subcommand():
-    result = uv_loop("--help")
-    assert result.returncode == 0, result.stderr
-    usage = re.search(r"\{([a-z,]+)\}", result.stdout).group(1)
-    assert sorted(usage.split(",")) == list(SUBCOMMANDS)
-
-
 def test_no_subcommand_is_a_usage_error(capsys):
     assert cli.main([]) == 2
     assert "usage" in capsys.readouterr().err.lower()
@@ -116,6 +109,8 @@ def test_uv_run_loop_version_and_help():
     assert version.stdout.startswith("loop ")
     help_ = uv_loop("--help")
     assert help_.returncode == 0, help_.stderr
+    usage = re.search(r"\{([a-z,]+)\}", help_.stdout).group(1)
+    assert sorted(usage.split(",")) == list(SUBCOMMANDS)
 
 
 def test_uv_run_loop_config_check(tmp_path):
