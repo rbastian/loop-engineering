@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from loop import config, layout
@@ -702,8 +702,7 @@ def test_every_pane_command_parses_and_round_trips(
         "reviewer": {"name": reviewer, "worktree": f"/trees/b/{reviewer_tree}"},
     }
     values, errors = config._validate(data)
-    if errors:
-        return
+    assume(not errors)
     env = {k: v for k, v in (("LOOP_REPO_URL", repo), ("LOOP_BIN", loop_bin)) if v}
     chosen = {"coder": engines[:2], "reviewer": engines[2:]}
     panes = layout.pane_commands(project, values, chosen, env)

@@ -39,9 +39,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from loop import config
+from loop.run import CLAUDE_MODELS, ENGINES, MODEL_EXAMPLES
 
-ENGINES = config.ALLOWED["coder.engine"]
-CLAUDE_DEFAULTS = {"coder": "claude-opus-5-5", "reviewer": "claude-sonnet-5-5"}
+ROLES = ("coder", "reviewer")
 VALID_MODEL = re.compile(r"^[][A-Za-z0-9._:/@-]*$")
 DEFAULT_REPO = "https://github.com/rbastian/loop-engineering"
 
@@ -91,18 +91,13 @@ def pick_engine(
             f"ERROR: {model_var} must be letters, digits and . _ : / @ - [ ] "
             f"(got: {model})"
         )
-    if engine == "fw" and not model:
+    if engine in MODEL_EXAMPLES and not model:
         raise LayoutError(
-            f"ERROR: {engine_var}=fw needs {model_var}, "
-            "for example deepseek-flash-latest[1m]"
-        )
-    if engine == "freehand" and not model:
-        raise LayoutError(
-            f"ERROR: {engine_var}=freehand needs {model_var}, "
-            "for example claude-opus-5-5"
+            f"ERROR: {engine_var}={engine} needs {model_var}, "
+            f"for example {MODEL_EXAMPLES[engine]}"
         )
     if engine == "claude":
-        model = model or CLAUDE_DEFAULTS[role]
+        model = model or CLAUDE_MODELS[role]
     elif which(engine) is None:
         raise LayoutError(
             f"ERROR: {engine_var}={engine}, but {engine} {ENGINE_BINARIES[engine]}"
@@ -279,7 +274,7 @@ def pane_commands(
     q = shlex.quote
     loop = " ".join(q(word) for word in launcher_prefix(values, env))
     prefix = values["project"]["bead_prefix"]
-    names = {role: values[role]["name"] for role in ("coder", "reviewer")}
+    names = {role: values[role]["name"] for role in ROLES}
     panes = []
     for agent in names.values():
         log = q(log_dir(project, agent))
@@ -319,32 +314,25 @@ class Rex:
     def __init__(self, caller: str):
         self.caller = caller
 
-    @staticmethod
-    def _split_command(args: tuple[str, ...]) -> tuple[list[str], list[str]]:
-        """The command words (`window ls`, `split`) and the rest of ARGS."""
-        n = 2 if args[0] in ("window", "block") else 1
-        return list(args[:n]), list(args[n:])
-
-    def call(self, *args: str) -> str:
-        command, rest = self._split_command(args)
-        argv = ["rex", *command, "-s", self.caller, *rest]
+    def call(self, command: str, *args: str) -> str:
+        """Run `rex COMMAND -s CALLER ARGS...`; COMMAND is, e.g., "window ls"."""
+        argv = ["rex", *command.split(), "-s", self.caller, *args]
         try:
             result = subprocess.run(argv, capture_output=True, text=True, check=False)
         except OSError as error:
             raise LayoutError(f"ERROR: rex failed to start: {error}") from None
         if result.returncode != 0:
             detail = result.stderr.strip() or f"exit {result.returncode}"
-            raise LayoutError(f"ERROR: rex {' '.join(command)} failed: {detail}")
+            raise LayoutError(f"ERROR: rex {command} failed: {detail}")
         return result.stdout
 
-    def json(self, *args: str) -> dict:
-        text = self.call(*args)
+    def json(self, command: str, *args: str) -> dict:
+        text = self.call(command, *args)
         try:
             data = json.loads(text)
         except json.JSONDecodeError:
             data = None
         if not isinstance(data, dict):
-            command = " ".join(self._split_command(args)[0])
             raise LayoutError(f"ERROR: rex {command} returned malformed JSON")
         return data
 
@@ -355,7 +343,7 @@ class Rex:
         return str(ids[0])
 
     def items(self, kind: str) -> list[dict]:
-        data = self.json(kind, "ls", "--json", "--short=false")
+        data = self.json(f"{kind} ls", "--json", "--short=false")
         items = data.get(f"{kind}s", [])
         if not isinstance(items, list):
             raise LayoutError(f"ERROR: rex {kind} ls returned malformed JSON")
@@ -372,16 +360,17 @@ class Rex:
             (b.get("window_id") for b in blocks if b.get("block_id") == self.caller),
             None,
         )
-        if window is not None:
-            for block in blocks:
-                name = block.get("label") or ""
-                if block.get("window_id") == window and (
-                    name.endswith(" watcher") or name == "Beads"
-                ):
-                    raise LayoutError(
-                        "ERROR: this window already has watcher or Beads panes; "
-                        "close them first"
-                    )
+        # A window_id of None never matches: the caller's window is unknown.
+        if window is not None and any(
+            b.get("window_id") == window
+            and (
+                (b.get("label") or "").endswith(" watcher") or b.get("label") == "Beads"
+            )
+            for b in blocks
+        ):
+            raise LayoutError(
+                "ERROR: this window already has watcher or Beads panes; close them first"
+            )
         for block in blocks:
             name = block.get("label") or ""
             if name.endswith(" queue"):
@@ -393,9 +382,9 @@ class Rex:
     def new_tab(self, label: str, cwd: str, pane: str) -> str:
         block = self.new_pane(
             f"the window '{label}'",
-            "window", "new", "--focus=false", "--cwd", cwd, "--json", label,
+            "window new", "--focus=false", "--cwd", cwd, "--json", label,
         )  # fmt: skip
-        self.call("block", "rename", block, pane)
+        self.call("block rename", block, pane)
         return block
 
     def split(self, anchor: str, side: str, ratio: int, cwd: str, label: str) -> str:
@@ -422,47 +411,41 @@ def open_rex(
     rex = Rex(caller)
     label = f"{project.name} loop"
     rex.refuse_existing(label)
-    coder, reviewer = values["coder"]["name"], values["reviewer"]["name"]
+    cwds = {heading: cwd for heading, cwd, _ in panes}
+    coder, reviewer = (values[role]["name"] for role in ROLES)
+    ids = {}
+
+    def split(anchor: str, side: str, ratio: int, heading: str) -> None:
+        ids[heading] = rex.split(anchor, side, ratio, cwds[heading], heading)
+
     # Loops: a tab of their own, side by side.
-    coder_pane = rex.new_tab(label, values["coder"]["worktree"], coder)
-    reviewer_pane = rex.split(
-        coder_pane, "right", 50, values["reviewer"]["worktree"], reviewer
-    )
+    ids[coder] = rex.new_tab(label, cwds[coder], coder)
+    split(ids[coder], "right", 50, reviewer)
     # Queues: the top third, above each loop, in the primary checkout.
-    coder_queue = rex.split(coder_pane, "above", 33, str(project), f"{coder} queue")
-    reviewer_queue = rex.split(
-        reviewer_pane, "above", 33, str(project), f"{reviewer} queue"
-    )
+    for agent in (coder, reviewer):
+        split(ids[agent], "above", 33, f"{agent} queue")
     # Watchers: the top third of the caller's tab, half each.
-    coder_watch = rex.split(caller, "above", 33, str(project), f"{coder} watcher")
-    reviewer_watch = rex.split(
-        coder_watch, "right", 50, str(project), f"{reviewer} watcher"
-    )
+    split(caller, "above", 33, f"{coder} watcher")
+    split(ids[f"{coder} watcher"], "right", 50, f"{reviewer} watcher")
     rex.focus_caller()
     # Beads: the right third of the bottom area, beside the calling pane.
-    beads = rex.split(caller, "right", 33, str(project), "Beads")
-    # Watchers first: they wait for current.jsonl, so nothing is missed.
-    targets = [
-        coder_watch,
-        reviewer_watch,
-        beads,
-        coder_queue,
-        reviewer_queue,
-        coder_pane,
-        reviewer_pane,
-    ]
-    for pane, (_, _, command) in zip(targets, panes, strict=True):
-        rex.send(pane, command)
+    split(caller, "right", 33, "Beads")
+    # In the order of pane_commands: watchers first, so nothing is missed.
+    for heading, _, command in panes:
+        rex.send(ids[heading], command)
     print(f"opened tab '{label}'")
-    print(f"  {coder} queue: {coder_queue}   {reviewer} queue: {reviewer_queue}")
     print(
-        f"  {coder}: {coder_pane} ({engines['coder'][0]})   "
-        f"{reviewer}: {reviewer_pane} ({engines['reviewer'][0]})"
+        f"  {coder} queue: {ids[f'{coder} queue']}   "
+        f"{reviewer} queue: {ids[f'{reviewer} queue']}"
+    )
+    print(
+        f"  {coder}: {ids[coder]} ({engines['coder'][0]})   "
+        f"{reviewer}: {ids[reviewer]} ({engines['reviewer'][0]})"
     )
     print("watchers in this tab")
     print(
-        f"  {coder} watcher: {coder_watch}   {reviewer} watcher: {reviewer_watch}   "
-        f"Beads: {beads}"
+        f"  {coder} watcher: {ids[f'{coder} watcher']}   "
+        f"{reviewer} watcher: {ids[f'{reviewer} watcher']}   Beads: {ids['Beads']}"
     )
 
 
@@ -490,8 +473,8 @@ def layout(project_dir: str | None, env: Mapping[str, str]) -> None:
         values = config.load(project / ".loop" / "loop.toml")
     except config.ConfigError as error:
         raise LayoutError(str(error)) from None
-    engines = {role: pick_engine(role, values, env) for role in ("coder", "reviewer")}
-    for role in ("coder", "reviewer"):
+    engines = {role: pick_engine(role, values, env) for role in ROLES}
+    for role in ROLES:
         tree = values[role]["worktree"]
         if not os.path.lexists(os.path.join(tree, ".git")):
             raise LayoutError(f"ERROR: {tree} missing; create the worktrees first")
