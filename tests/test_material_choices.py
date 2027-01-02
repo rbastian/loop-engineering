@@ -234,7 +234,7 @@ def test_the_cold_reader_marks_each_guess_material_or_routine():
     assert "material or routine" in guesses
     assert "routine guess is minor" in guesses
     assert "`.loop/CODER.md`" in guesses
-    assert "`loop/CODER.md`" in guesses
+    assert "`src/loop/data/CODER.md`" in guesses
     assert RULE not in COLD_READER
 
 

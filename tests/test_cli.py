@@ -3,6 +3,7 @@
 import importlib
 import importlib.metadata
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -17,6 +18,7 @@ from ._loop_toml import toml_text
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")
+SUBCOMMANDS = ("config", "init", "layout", "queue", "resume", "run", "watch")
 LOGS = [name for engine in ENGINES for name in (engine, f"{engine}-crash")]
 
 
@@ -44,8 +46,15 @@ def test_version(capsys):
 def test_help(flag, capsys):
     assert cli.main([flag]) == 0
     out = capsys.readouterr().out
-    for command in ("config", "watch", "queue"):
-        assert command in out
+    listed = re.findall(r"^  (\w+)  ", out, re.MULTILINE)
+    assert sorted(listed) == list(SUBCOMMANDS)
+
+
+def test_uv_run_loop_help_lists_every_subcommand():
+    result = uv_loop("--help")
+    assert result.returncode == 0, result.stderr
+    usage = re.search(r"\{([a-z,]+)\}", result.stdout).group(1)
+    assert sorted(usage.split(",")) == list(SUBCOMMANDS)
 
 
 def test_no_subcommand_is_a_usage_error(capsys):

@@ -4,11 +4,11 @@
 
 loop-engineering runs a coder and a reviewer through a queue of small, specified tasks. You work with an interactive agent to define the work, answer questions and set dependencies. The agents then implement and review it in headless sessions—sessions that run without you answering prompts.
 
-[Beads](https://github.com/gastownhall/beads) holds the task graph, specifications and handoff history. A shell loop starts fresh agent sessions, with the role prompts directing each session to work on one bead. By default, reviewed work reaches you as a pull request to approve and merge.
+[Beads](https://github.com/gastownhall/beads) holds the task graph, specifications and handoff history. The `loop` command starts fresh agent sessions, with the role prompts directing each session to work on one bead. By default, reviewed work reaches you as a pull request to approve and merge.
 
 Both roles can run on [Claude Code](https://claude.com/claude-code) directly or through `fw` (Claude Code on a Fireworks model), on [Codex](https://github.com/openai/codex), on the Antigravity CLI (`agy`), or on [Freehand](https://github.com/microsoft/FreeHand) (`freehand`).
 
-An agent can also run on a Fireworks model through `fw`. See [Running an agent on Fireworks (fw)](loop/README.md#running-an-agent-on-fireworks-fw). An agent can also run on a Claude, GPT or Gemini model through `freehand`. See [Running an agent on Freehand (freehand)](loop/README.md#running-an-agent-on-freehand-freehand).
+An agent can also run on a Fireworks model through `fw`. See [Running an agent on Fireworks (fw)](docs/loop.md#running-an-agent-on-fireworks-fw). An agent can also run on a Claude, GPT or Gemini model through `freehand`. See [Running an agent on Freehand (freehand)](docs/loop.md#running-an-agent-on-freehand-freehand).
 
 ## Start here
 
@@ -49,15 +49,15 @@ flowchart TD
 
 The diagram shows the pull request workflow, the only workflow.
 
-Each agent has its own Git worktree: a separate checkout sharing the repository's Git history. Both loops use the same `run.sh`, with different names and role prompts. The assignee determines who picks up a bead. The [`loop` and `round` states](loop/README.md#routing-state) track where it is in the workflow, and notes record decisions and evidence.
+Each agent has its own Git worktree: a separate checkout sharing the repository's Git history. Both loops run `loop run`, with different roles and role prompts. The assignee determines who picks up a bead. The [`loop` and `round` states](docs/loop.md#routing-state) track where it is in the workflow, and notes record decisions and evidence.
 
 The reviewer returns blocking findings to the coder once. A second failed review goes to the human. A rebase does not count as another review round. Non-blocking findings are recorded for human triage. Before the review, the coder explains each deliberate departure from the design in a "Departure:" note. A "Note for <reviewer>:" note is for a risk or a criterion that was hard to check. If the departure is routine and the reviewer finds the reason sound, it does not cost a bounce: the review passes and names it first.
 
-See the [operating guide](loop/README.md#rules-of-engagement) and [reviewer prompt](loop/REVIEWER.md) for the full review protocol.
+See the [operating guide](docs/loop.md#rules-of-engagement) and [reviewer prompt](src/loop/data/REVIEWER.md) for the full review protocol.
 
 ## Requirements and scope
 
-The runner is reusable across projects. **The supplied setup skill bootstraps a Python project using uv, Ruff and pytest**, with the primary checkout on `main`. Adapting another stack requires configuring its project facts and validation commands.
+The runner is reusable across projects. `loop init` is stack-agnostic: it sets up no package, test or lint tool, and the project's `.loop/project.md` names its own validation commands, the **gate**. The primary checkout is on `main`.
 
 Every project needs:
 
@@ -66,8 +66,7 @@ Every project needs:
 | [Claude Code](https://claude.com/claude-code), authenticated | The coder, the default reviewer and the setup skill. |
 | [Beads](https://github.com/gastownhall/beads) (`bd`), installed system-wide | Task state, dependencies and handoffs. |
 | Git, with a commit name and email configured | Branches, worktrees and checkpoints. |
-| [uv](https://docs.astral.sh/uv/) | Python setup, project checks and the watcher. |
-| `jq` | Reading JSON in the setup scripts. |
+| [uv](https://docs.astral.sh/uv/) | Installing the `loop` command, or running a pinned version with `uvx`. |
 
 The coder uses `/simplify`. A Claude Code reviewer uses `/code-review`, a Codex reviewer uses `codex exec review`, and a Freehand reviewer runs `freehand-review` from its prompt.
 
@@ -75,19 +74,28 @@ Additional tools depend on your setup:
 
 | Tool | When needed |
 | --- | --- |
-| [GitHub CLI](https://cli.github.com/) (`gh`), authenticated, and a GitHub `origin` remote | Always. `gh` must be logged in to the account in `GITHUB_ACCOUNT`, which must be able to open PRs. |
+| [GitHub CLI](https://cli.github.com/) (`gh`), authenticated, and a GitHub `origin` remote | Always. `gh` must be logged in to the account in `github_account` under `[ship]` in `.loop/loop.toml`, which must be able to open PRs. |
 | [Codex](https://github.com/openai/codex), authenticated | A Codex reviewer. Before its first headless run, open Codex in the primary checkout, trust the project and approve its hooks. |
 | `fw` launcher on `PATH`, with Fireworks configured | Either role when using a Fireworks model. Set an explicit model for each role using `fw`. |
 | `freehand` on `PATH` (`uv tool install freehand-ai`), signed in to the model's provider | Either role when using Freehand. Set an explicit model for each role using `freehand`. |
-| Rex | The setup skill's automatic terminal layout. `layout.sh` opens it in Rex when the setup runs in Rex. Outside Rex, `layout.sh` prints the command for each terminal, to paste into a new terminal such as Terminal or Ghostty. See [Running](loop/README.md#running). |
+| Rex | The automatic terminal layout. `loop layout` opens it in Rex when it runs in Rex. Outside Rex, `loop layout` prints the command for each terminal, to paste into a new terminal such as Terminal or Ghostty. See [Running](docs/loop.md#running). |
 
-The watcher requires Python 3.13 or later and Rich. Running `uv run .loop/watch.py` supplies its script dependencies.
+The `loop` command requires Python 3.13 or later and Rich. `uv tool install` supplies both.
 
 ## Get started
 
-### 1. Install the setup skill
+### 1. Install the loop command and the setup skill
 
-Clone this repository, then link its skill into Claude Code:
+Install the `loop` command with uv:
+
+```bash
+uv tool install git+https://github.com/rbastian/loop-engineering
+loop --help
+```
+
+The commands are `loop init`, `loop run`, `loop watch`, `loop queue`, `loop layout`, `loop config` and `loop resume`. To pin a project to one version, set `harness_version` under `[project]` in its `.loop/loop.toml`; `loop layout` then runs that version through `uvx`.
+
+To set up projects with Claude Code, clone this repository and link its skill:
 
 ```bash
 git clone https://github.com/rbastian/loop-engineering.git
@@ -95,8 +103,6 @@ cd loop-engineering
 mkdir -p ~/.claude/skills
 ln -s "$(pwd)/skills/dev-env-setup" ~/.claude/skills/dev-env-setup
 ```
-
-The skill finds `loop/` relative to its own directory. Keep the clone at that location while the link is in use.
 
 ### 2. Set up the target project
 
@@ -106,11 +112,11 @@ In an interactive Claude Code session in your target project, inside Rex, run:
 /dev-env-setup
 ```
 
-The skill asks for the bead prefix, human assignee, GitHub account, agent names and each role's engine. Each role using `fw` needs a model. It configures Git, uv and Beads, installs the harness as `.loop/`, installs the review-bead skill and its cold-reader agent in `.claude/`, creates the agent worktrees and starts the loops and watchers. The loops wait until you assign work.
+The skill asks for the bead prefix, human assignee, GitHub account, agent names and each role's engine. Each role using `fw` or `freehand` needs a model. It runs `loop init`, which sets up Beads, writes `.loop/loop.toml` and `.loop/project.md`, installs the review-bead skill and its cold-reader agent in `.claude/` and creates the agent worktrees. It fills `.loop/project.md` with you, then starts the loops and watchers with `loop layout`. The loops wait until you assign work.
 
-**Before running setup:** bootstrap adds Python development dependencies. It runs formatting and lint fixes for new projects and runs the check-only gate for existing projects. The worktree script stages and commits all current changes, then pushes `main` to `origin`. Run it only with changes you intend to include.
+**Before running setup:** `loop init` commits only the setup files it writes, then pushes `main` to `origin`. Pass `--no-push` to skip the push, or `--no-worktrees` to skip the commit, the push and the worktrees.
 
-For manual installation, see [Install in a project](loop/README.md#install-in-a-project).
+For manual installation, see [Install in a project](docs/loop.md#install-in-a-project).
 
 ### 3. Turn a specification into beads
 
@@ -152,7 +158,7 @@ Each bead in the merge queue has a reviewed PR waiting for you. List the queue:
 bd list --label loop:merge
 ```
 
-Inspect the PR, review findings and acceptance evidence. Merge the PR after approval, then close the bead and mark it done:
+Inspect the PR, review findings and acceptance evidence. Verify each `Merge check:` criterion in the running app. Merge the PR after approval, then close the bead and mark it done:
 
 ```bash
 bd close <id>
@@ -161,7 +167,7 @@ bd set-state <id> loop=done
 
 **Close the bead only after its code is on `main`**, so dependent work starts against merged code.
 
-The reviewer posts a PR comment rather than a GitHub approval. The agents act as the account in `GITHUB_ACCOUNT`, usually the human's own account, and an account cannot approve its own PR.
+The reviewer posts a PR comment rather than a GitHub approval. The agents act as the account in `github_account` under `[ship]` in `.loop/loop.toml`, usually the human's own account, and an account cannot approve its own PR.
 
 ## Human queues
 
@@ -175,30 +181,35 @@ bd list --label loop:escalated   # review failed twice: decide, add a note, assi
 bd list --label loop:parked      # an agent is stuck: fix the cause, add a note, assign back to the agent that parked it
 ```
 
-See [Rules of engagement](loop/README.md#rules-of-engagement) for queue handling.
+To add the note and assign the bead back in one step, run `loop resume <id> --to <coder|reviewer> --note "<your decision>"`.
+
+See [Rules of engagement](docs/loop.md#rules-of-engagement) for queue handling.
 
 ## What's in this repository
 
 | Path | Purpose |
 | --- | --- |
-| [`loop/`](loop/) | Reusable runner, role prompts, watcher, configuration validator and tests. |
-| [`skills/dev-env-setup/`](skills/dev-env-setup/) | Claude Code setup skill and scripts that install the harness into a target project. |
-| [`.loop/`](.loop/) | This repository's installed harness. The repository runs its own loop; reusable harness changes belong in `loop/` or `skills/`. |
+| [`src/loop/`](src/loop/) | The `loop` command: the runner, the watcher, the configuration validator, the setup, layout, queue and resume commands, and the bundled role prompts and templates in `data/`. |
+| [`tests/`](tests/) | The pytest and Hypothesis tests. |
+| [`skills/`](skills/) | Claude Code skills: `dev-env-setup` sets up a target project, and `review-bead` checks a bead before assignment. |
+| [`docs/loop.md`](docs/loop.md) | The operating guide. |
+| [`tools/fw`](tools/fw) | The Fireworks launcher for the `fw` engine. |
+| [`.loop/`](.loop/) | This repository's own loop configuration. The repository runs its own loop; reusable changes belong in `src/loop/`, `tests/`, `docs/` or `skills/`. |
 
-An installed project's `.loop/project.md` holds the prose that the team shares: the stack, the meaning of each role and the **gate**, the required validation command. The default gate checks Ruff formatting, Ruff lint and pytest. Its local `.loop/loop.toml` holds the values: the agent names, the paths, the GitHub account, the engines and the models. `loop/config.py` checks the file, and every script stops on an error before any loop starts. The runner appends the prose and a "Roles and paths" block with the values to each role prompt at the start of every session. `update.sh` migrates the `KEY=value` lines of an older `project.md` into `loop.toml`. See [Configuration](loop/README.md#configuration).
+An installed project's `.loop/project.md` holds the prose that the team shares: the stack, the meaning of each role and the **gate**, the required validation command. Its local `.loop/loop.toml` holds the values: the agent names, the paths, the GitHub account, the engines and the models. `loop config check` checks the file, and every command stops on an error before any loop starts. The runner appends the prose and a "Roles and paths" block with the values to each role prompt at the start of every session. See [Configuration](docs/loop.md#configuration).
 
-Set each role's engine and model under `[coder]` and `[reviewer]` in `.loop/loop.toml` for `layout.sh` launches. When starting a loop manually, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`).
+Set each role's engine and model under `[coder]` and `[reviewer]` in `.loop/loop.toml` for `loop layout` launches. When starting a loop manually with `loop run`, use `LOOP_ENGINE`, `LOOP_MODEL` and `LOOP_EFFORT` (`low`, `medium` or `high`).
 
 ## Operating the loop
 
-The [operating guide](loop/README.md) covers:
+The [operating guide](docs/loop.md) covers:
 
-- [Starting loops and watchers](loop/README.md#running), including engine, model, log and timeout settings.
-- [Agent queues](loop/README.md#agent-queues). The layout shows each role's in-progress, ready and blocked beads above its loop.
-- [Session cost notes](loop/README.md#cost-notes). With stream logging enabled, the runner appends available cost and token information to the bead after a completed session. Claude's dollar figure estimates equivalent API usage.
-- [Stopping, restarting and recovering sessions](loop/README.md#stop-and-restart).
-- [Updating an installed harness](loop/README.md#update-an-installed-harness) with `update.sh`, which copies the files listed in `loop/harness-files`. Bootstrap keeps existing harness files. `layout.sh` and `run.sh` print a warning when the installed harness is behind the clone.
-- [Adding another agent role](loop/README.md#add-an-agent).
+- [Starting loops and watchers](docs/loop.md#running), including engine, model, log and timeout settings.
+- [Agent queues](docs/loop.md#agent-queues). The layout puts each role's in-progress, ready and blocked beads above its loop.
+- [Session cost notes](docs/loop.md#cost-notes). With stream logging enabled, the runner appends available cost and token information to the bead after a completed session. Claude's dollar figure estimates equivalent API usage.
+- [Stopping, restarting and recovering sessions](docs/loop.md#stop-and-restart).
+- [Upgrading the loop](docs/loop.md#upgrade-the-loop) with `uv tool upgrade`, or a new `harness_version` for a pinned project.
+- [Adding another agent role](docs/loop.md#add-an-agent).
 
 ## Safety
 
@@ -208,9 +219,9 @@ The human controls every merge.
 
 ## Contributing
 
-Keep documentation aligned with the scripts and role prompts. Reusable harness changes belong in `loop/` or `skills/`; `.loop/` is the installed copy.
+Keep documentation aligned with the code and role prompts. Reusable harness changes belong in `src/loop/`, `tests/`, `docs/` or `skills/`; `.loop/` is this repository's own configuration.
 
-See [Tests](loop/README.md#tests) for the test command. For documentation changes, verify the commands, links and workflow descriptions against the implementation.
+See [Tests](docs/loop.md#tests) for the test command. For documentation changes, verify the commands, links and workflow descriptions against the implementation.
 
 ## Sources and history
 
