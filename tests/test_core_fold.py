@@ -8,11 +8,15 @@ path read them the same way, and that catch_up, drain and follow hand the
 Watcher each line once.
 """
 
+import io
 import json
 from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from loop.watcher import core
 from loop.watcher.core import Session, Watcher, fold
@@ -587,3 +591,39 @@ def test_an_engine_missing_from_the_map_is_labelled_by_its_own_name():
     session.engine, session.model = "pi", "deepseek-v4"
 
     assert session.label == "pi/deepseek-v4"
+
+
+# --- core.drain (from loop/tests/test_properties.py) --------------------------
+
+JSON_LINE = st.dictionaries(st.text(), st.one_of(st.text(), st.integers())).map(
+    lambda d: json.dumps(d, ensure_ascii=False)
+)
+LINE = st.one_of(
+    st.just(""),
+    st.text(st.sampled_from(" \t\r")),
+    st.text(),
+    JSON_LINE,
+    st.just('{"type": "assistant", "message": "héllo — 世界"}'),
+)
+# Lines joined by newlines; the last line has no newline unless it is empty.
+SESSION_TEXT = st.lists(LINE).map("\n".join)
+
+
+def drained(chunks: list[str]) -> tuple[list[str], str]:
+    """The lines that drain hands on, and the tail it returns, when the
+    text arrives in CHUNKS."""
+    fed: list[str] = []
+    buffer = ""
+    for chunk in chunks:
+        buffer = core.drain(io.StringIO(chunk), buffer, fed.append)
+    return fed, buffer
+
+
+@given(SESSION_TEXT, st.data())
+def test_drain_gives_the_same_lines_for_any_chunks(text, data):
+    cuts = sorted(
+        data.draw(st.lists(st.integers(0, len(text)), max_size=10), label="cuts")
+    )
+    bounds = [0, *cuts, len(text)]
+    chunks = [text[a:b] for a, b in pairwise(bounds)]
+    assert drained(chunks) == drained([text])

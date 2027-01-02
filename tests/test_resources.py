@@ -11,15 +11,21 @@ from loop import resources
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "src" / "loop" / "data"
 
+# The bundled review-bead files are the same bytes as their source in skills/.
 BUNDLED = {
-    "prices.json": ROOT / "loop" / "prices.json",
+    "review-bead/SKILL.md": ROOT / "skills" / "review-bead" / "SKILL.md",
+    "review-bead/agents/cold-reader.md": (
+        ROOT / "skills" / "review-bead" / "agents" / "cold-reader.md"
+    ),
 }
 
-# The v2 prompts and skill files, which have diverged from their legacy
-# sources in loop/ and skills/ (lpe-7zg.5).
-EVOLVED = [
+# Every data file that the package bundles.
+ALL_FILES = [
     "CODER.md",
     "REVIEWER.md",
+    "interactive.template.md",
+    "project.template.md",
+    "prices.json",
     "review-bead/SKILL.md",
     "review-bead/agents/cold-reader.md",
 ]
@@ -27,12 +33,22 @@ EVOLVED = [
 
 @pytest.mark.parametrize("name", sorted(BUNDLED))
 def test_a_bundled_copy_matches_its_source(name):
-    assert resources.read_text(name) == BUNDLED[name].read_text(encoding="utf-8")
+    with resources.as_path(name) as path:
+        assert path.read_bytes() == BUNDLED[name].read_bytes()
 
 
-@pytest.mark.parametrize("name", EVOLVED)
-def test_an_evolved_bundled_file_exists_and_is_not_empty(name):
+@pytest.mark.parametrize("name", ALL_FILES)
+def test_a_bundled_file_loads_and_is_not_empty(name):
     assert resources.read_text(name).strip()
+
+
+def test_the_list_names_every_bundled_file():
+    found = {
+        path.relative_to(DATA).as_posix()
+        for path in DATA.rglob("*")
+        if path.is_file() and path.suffix in {".md", ".json"}
+    }
+    assert found == set(ALL_FILES)
 
 
 def test_the_interactive_template_names_loop_toml():
