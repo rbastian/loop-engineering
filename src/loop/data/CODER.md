@@ -115,7 +115,7 @@ bd list --assignee="$CODER" --status=in_progress
 5. **Write tests FIRST** before implementing (Test-Driven Development).
 
    For a criterion that says "Prove it with a property test.", the generated inputs cover every input that the criterion names. Do not narrow them, and do not filter out an input that fails, to make the test pass: fix the code. If the failing input shows a bug that the bead does not cover, handle the bug as "Handling Discovered Work" says, exclude only that input, name the bug bead in a comment next to the exclusion, and write a `Departure:` note.
-6. Implement and get tests passing. For each acceptance criterion that you check by a means the reviewer cannot repeat, for example a manual run that needs Rex or the real network, write `bd note <id> "Acceptance <k>: <what was run and the result>"`, with `<k>` as the criterion number from the bead.
+6. Implement and get tests passing. For each acceptance criterion that you check by a means the reviewer cannot repeat, for example a manual run that needs Rex or the real network, write `bd note <id> "Acceptance <k>: <what was run and the result>"`, with `<k>` as the criterion number from the bead. A criterion whose text, after its number, starts with `Merge check:` is verified by `$HUMAN` in the running app at merge time: it needs no evidence from you, and you never park the bead for it.
 7. **Commit checkpoint:** `git add <files> && git commit -m "wip: <description> [<bead-id>]"` — saves your work in case the session drops.
    → `bd note <id> "Checkpoint committed: $(git rev-parse --short HEAD)"`
 
@@ -181,10 +181,11 @@ bd list --assignee="$CODER" --status=in_progress
 
       - [x] <k>. <criterion, short> (<evidence: test name or command>)
       - [ ] <k>. <criterion, short> (not checked: <reason>)
+      - [ ] <k>. <criterion, short> (deferred to the merge check)
       EOF
       bd note <id> "PR opened: #<number> <url>"
       ```
-      The body is Markdown. Write one bullet per changed file or area under `## Changes`, with the file names in backticks. Write one checklist line per acceptance criterion, numbered as in the bead. Use `- [x]` with the evidence for a criterion that you checked, and `- [ ]` with the reason for a criterion that you could not check. The quoted heredoc (`<<'EOF'`) sends backticks, `$` and quotes to GitHub unchanged, because the shell expands nothing inside it. Type the bead ID and every other value into the text yourself. Write the body once, when you open the PR. A later round does not edit it, because editing a PR is not on your list of remote actions.
+      The body is Markdown. Write one bullet per changed file or area under `## Changes`, with the file names in backticks. Write one checklist line per acceptance criterion, numbered as in the bead. Use `- [x]` with the evidence for a criterion that you checked, and `- [ ]` with the reason for a criterion that you could not check. A `Merge check:` criterion gets `- [ ]` with `(deferred to the merge check)`. The quoted heredoc (`<<'EOF'`) sends backticks, `$` and quotes to GitHub unchanged, because the shell expands nothing inside it. Type the bead ID and every other value into the text yourself. Write the body once, when you open the PR. A later round does not edit it, because editing a PR is not on your list of remote actions.
     - The PR already exists → the push updated it. Do not open a second one.
     - Push or `gh` fails → park the bead with `$HUMAN` and EXIT. Do not hand off a branch the reviewer cannot see on the PR.
       ```bash

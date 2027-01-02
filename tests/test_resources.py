@@ -13,20 +13,26 @@ DATA = ROOT / "src" / "loop" / "data"
 
 BUNDLED = {
     "prices.json": ROOT / "loop" / "prices.json",
-    "CODER.md": ROOT / "loop" / "CODER.md",
-    "REVIEWER.md": ROOT / "loop" / "REVIEWER.md",
-    "review-bead/SKILL.md": ROOT / "skills" / "review-bead" / "SKILL.md",
-    "review-bead/agents/cold-reader.md": ROOT
-    / "skills"
-    / "review-bead"
-    / "agents"
-    / "cold-reader.md",
 }
+
+# The v2 prompts and skill files, which have diverged from their legacy
+# sources in loop/ and skills/ (lpe-7zg.5).
+EVOLVED = [
+    "CODER.md",
+    "REVIEWER.md",
+    "review-bead/SKILL.md",
+    "review-bead/agents/cold-reader.md",
+]
 
 
 @pytest.mark.parametrize("name", sorted(BUNDLED))
 def test_a_bundled_copy_matches_its_source(name):
     assert resources.read_text(name) == BUNDLED[name].read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", EVOLVED)
+def test_an_evolved_bundled_file_exists_and_is_not_empty(name):
+    assert resources.read_text(name).strip()
 
 
 def test_the_interactive_template_names_loop_toml():
