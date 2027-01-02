@@ -14,7 +14,12 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
+from hypothesis import given
+from hypothesis import strategies as st
+
+from loop.watcher import summary
+
+from ._watch_helpers import (
     COMMAND_LIFECYCLE,
     LABELLED_LOGS,
     MODEL,
@@ -25,12 +30,9 @@ from _watch_helpers import (
     session_log,
     summary_of,
 )
-from hypothesis import given
-from hypothesis import strategies as st
-from watcher import summary
 
-ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")
 LOGS = [name for engine in ENGINES for name in (engine, f"{engine}-crash")]
 # The keys of the summary dict, in the order of the golden .summary.json files.
@@ -108,9 +110,10 @@ def test_the_stub_rich_package_cannot_be_imported(tmp_path):
 def test_the_summary_runs_without_rich(tmp_path, name):
     result = uv_run(
         no_rich_env(tmp_path),
-        "loop/watch.py",
+        "loop",
+        "watch",
         "--summary",
-        f"loop/tests/fixtures/watch/{name}.jsonl",
+        f"tests/fixtures/watch/{name}.jsonl",
         "--agent",
         "Ralph",
         "--prefix",
@@ -124,13 +127,13 @@ def test_the_summary_runs_without_rich(tmp_path, name):
 # Criterion 3.
 ISOLATED = """
 import json, sys
-from watcher import summary
+from loop.watcher import summary
 
 result = summary.summarize(sys.argv[1], "Ralph", prefix="lpe")
 note = summary.cost_note(result) if result["closed"] else None
 loaded = sorted(
     name
-    for name in ("rich", "watch", "watcher.render")
+    for name in ("rich", "loop.watch", "loop.watcher.render")
     if name in sys.modules or any(m.startswith(name + ".") for m in sys.modules)
 )
 print(json.dumps({"summary": result, "note": note, "loaded": loaded}))
@@ -140,7 +143,6 @@ print(json.dumps({"summary": result, "note": note, "loaded": loaded}))
 @pytest.mark.parametrize("name", LOGS)
 def test_the_summary_module_imports_no_display_code(tmp_path, name):
     env = golden_env(tmp_path)
-    env["PYTHONPATH"] = str(ROOT / "loop")
     result = subprocess.run(
         [sys.executable, "-c", ISOLATED, str(FIXTURES / f"{name}.jsonl")],
         cwd=tmp_path,
@@ -386,8 +388,8 @@ def test_the_cost_note_is_not_a_status_marker():
     """CODER.md and REVIEWER.md route on the last status marker in a bead's
     notes, and the cost note always lands after the agent's own. None of the
     markers the prompts route on may start the way the note does."""
-    loop = ROOT / "loop"
-    prompts = (loop / "CODER.md").read_text() + (loop / "REVIEWER.md").read_text()
+    data = ROOT / "src" / "loop" / "data"
+    prompts = (data / "CODER.md").read_text() + (data / "REVIEWER.md").read_text()
     markers = set(re.findall(r'bd note <id> "([A-Z][a-z]+(?: [a-z]+)?)', prompts))
 
     assert markers, "found no markers to compare against"

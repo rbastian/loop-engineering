@@ -6,7 +6,6 @@ it returns, then feed the golden codex log through a Watcher to check that the
 printing path and the summary path fold it the same way.
 """
 
-import ast
 import json
 import random
 import re
@@ -14,7 +13,17 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
+
+from loop.watch import main
+from loop.watcher import core
+from loop.watcher.classify import SKILL_STYLE, classify_command
+from loop.watcher.core import Session, fold
+from loop.watcher.events import Closed, Event, Marker, Notice, Text, ToolCall, Usage
+from loop.watcher.render import phase_line
+from loop.watcher.reporters import REPORTERS, Reporter, reporter_for
+from loop.watcher.reporters.codex import CodexReporter
+
+from ._watch_helpers import (
     CODEX_MODEL,
     CODEX_SAYS,
     CODEX_STARTED,
@@ -22,6 +31,7 @@ from _watch_helpers import (
     codex_command,
     codex_log,
     codex_usage,
+    display_imports,
     feed_log,
     local,
     paths,
@@ -32,17 +42,10 @@ from _watch_helpers import (
     summarized,
     summary_of,
 )
-from watch import main
-from watcher import core
-from watcher.classify import SKILL_STYLE, classify_command
-from watcher.core import Session, fold
-from watcher.events import Closed, Event, Marker, Notice, Text, ToolCall, Usage
-from watcher.render import phase_line
-from watcher.reporters import REPORTERS, Reporter, reporter_for
-from watcher.reporters.codex import CodexReporter
 
-LOOP = Path(__file__).resolve().parents[1]
-FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+ROOT = Path(__file__).resolve().parents[1]
+LOOP = ROOT / "src" / "loop"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 EVENT_TYPES = Event.__args__
@@ -345,14 +348,7 @@ def test_golden_lines_with_one_key_removed_never_raise():
 
 
 def test_the_codex_reporter_imports_neither_watch_nor_rich():
-    source = (LOOP / "watcher" / "reporters" / "codex.py").read_text()
-    imported = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            imported |= {alias.name.split(".")[0] for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".")[0])
-    assert not imported & {"watch", "rich"}
+    assert not display_imports(LOOP / "watcher" / "reporters" / "codex.py")
 
 
 def test_watch_py_holds_no_codex_event_names():
@@ -368,11 +364,6 @@ def test_watch_py_holds_no_codex_event_names():
     ):
         assert name not in source, name
     assert 'SESSION.engine == "codex"' not in source
-
-
-def test_the_harness_files_list_the_codex_reporter():
-    files = (LOOP / "harness-files").read_text().splitlines()
-    assert "watcher/reporters/codex.py" in files
 
 
 # --- the fold, and the Watcher on top of it -------------------------------------

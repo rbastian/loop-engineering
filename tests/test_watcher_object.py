@@ -12,8 +12,9 @@ from pathlib import Path
 
 from hypothesis import given
 from hypothesis import strategies as st
-from watcher import render
-from watcher.core import Session, Watcher
+
+from loop.watcher import render
+from loop.watcher.core import Session, Watcher
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")

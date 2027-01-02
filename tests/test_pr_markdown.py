@@ -8,9 +8,9 @@ notes stay plain text with the same markers.
 import re
 import textwrap
 
-from test_acceptance_evidence import FAIL_PATHS, PASS_PATHS
-from test_review_method import LOOP_README, REVIEWER, fenced, section
-from test_routing_state import CODER
+from .test_acceptance_evidence import FAIL_PATHS, PASS_PATHS
+from .test_review_method import LOOP_README, REVIEWER, fenced, section
+from .test_routing_state import CODER
 
 PROMPTS = {"CODER.md": CODER, "REVIEWER.md": REVIEWER}
 HEREDOC_START = "--body-file - <<'EOF'"
@@ -145,7 +145,7 @@ CODER_MARKERS = [
 REVIEWER_MARKERS = [
     'bd note <id> "Acceptance evidence: <one entry per criterion, as in Phase 1 step 4>"',
     'bd note <id> "Review summary: <method>: <k> findings (<b> blocking).',
-    'bd note <id> "Review passed, PR #<number> awaiting merge approval"',
+    'bd note <id> "Review passed at $(git rev-parse HEAD), PR #<number> awaiting merge approval"',
     'bd note <id> "Review round 1 failed: <finding>"',
     'bd note <id> "Returned to $CODER after review round 1"',
     'bd note <id> "Review round <n> failed: <finding>"',

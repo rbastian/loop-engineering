@@ -13,7 +13,23 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
+
+from loop.watcher import core
+from loop.watcher.core import Session, Watcher, fold
+from loop.watcher.events import (
+    Closed,
+    Marker,
+    Notice,
+    SessionStarted,
+    Text,
+    Thinking,
+    Tick,
+    ToolCall,
+    Usage,
+)
+from loop.watcher.render import Renderer, phase_line
+
+from ._watch_helpers import (
     BEGAN,
     CLAIM,
     CODEX_MODEL,
@@ -38,23 +54,9 @@ from _watch_helpers import (
     session_log,
     summarized,
 )
-from watcher import core
-from watcher.core import Session, Watcher, fold
-from watcher.events import (
-    Closed,
-    Marker,
-    Notice,
-    SessionStarted,
-    Text,
-    Thinking,
-    Tick,
-    ToolCall,
-    Usage,
-)
-from watcher.render import Renderer, phase_line
 
-LOOP = Path(__file__).resolve().parents[1]
-FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 

@@ -3,10 +3,9 @@
 import re
 from pathlib import Path
 
-from test_review_method import LOOP_README, REVIEWER, section
+from .test_review_method import LOOP_README, REVIEWER, section
 
-LOOP = Path(__file__).parents[1]
-ROOT = LOOP.parent
+ROOT = Path(__file__).parents[1]
 README = (ROOT / "README.md").read_text()
 
 

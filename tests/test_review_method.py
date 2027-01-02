@@ -8,10 +8,11 @@ the human, and the human resumes it with the same round number.
 import re
 from pathlib import Path
 
-LOOP = Path(__file__).parents[1]
-REVIEWER = (LOOP / "REVIEWER.md").read_text()
-TEMPLATE = (LOOP / "project.template.md").read_text()
-LOOP_README = (LOOP / "README.md").read_text()
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "src" / "loop" / "data"
+REVIEWER = (DATA / "REVIEWER.md").read_text()
+TEMPLATE = (DATA / "project.template.md").read_text()
+LOOP_README = (ROOT / "docs" / "loop.md").read_text()
 
 # Wording that lets a project swap the default method out, or that makes the
 # default a fallback for a project that names no method.

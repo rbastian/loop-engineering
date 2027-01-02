@@ -15,7 +15,7 @@ from loop import cli
 from ._loop_toml import toml_text
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")
 LOGS = [name for engine in ENGINES for name in (engine, f"{engine}-crash")]
 
@@ -153,7 +153,7 @@ def golden_env(tmp_path) -> dict:
 
 @pytest.mark.parametrize("name", LOGS)
 def test_loop_watch_summary_matches_the_golden_file(golden_env, name):
-    log = f"loop/tests/fixtures/watch/{name}.jsonl"
+    log = f"tests/fixtures/watch/{name}.jsonl"
     result = subprocess.run(
         [
             "uv",

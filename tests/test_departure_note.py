@@ -7,13 +7,13 @@ comment, and counts the notes before it posts, so that no departure is missed.
 
 import re
 
-from test_material_choices import RULE_CONTEXT
-from test_prompt_defects import (
+from .test_material_choices import RULE_CONTEXT
+from .test_prompt_defects import (
     BLOCKING_RULES,
     CODER_STEP_14,
     README,
 )
-from test_review_method import LOOP_README, REVIEWER, fenced, section, step
+from .test_review_method import LOOP_README, REVIEWER, fenced, section, step
 
 DEPARTURE_NOTE = (
     'bd note <id> "Departure: <what differs from the bead> because <reason>"'

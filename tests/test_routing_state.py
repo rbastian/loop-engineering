@@ -1,6 +1,6 @@
 """The loop routes on bd state dimensions, not on note text (lpe-0y3).
 
-loop/README.md holds the one table of `loop` values. CODER.md and REVIEWER.md
+docs/loop.md holds the one table of `loop` values. CODER.md and REVIEWER.md
 must set only values from that table, and every value in the table must be set
 somewhere in the prompts or the docs. The round number lives in the `round`
 dimension, so neither prompt counts notes or routes on the last note marker.
@@ -9,15 +9,17 @@ dimension, so neither prompt counts notes or routes on the last note marker.
 import re
 from pathlib import Path
 
-LOOP = Path(__file__).parents[1]
-ROOT = LOOP.parent
-CODER = (LOOP / "CODER.md").read_text()
-REVIEWER = (LOOP / "REVIEWER.md").read_text()
-LOOP_README = (LOOP / "README.md").read_text()
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "src" / "loop" / "data"
+CODER = (DATA / "CODER.md").read_text()
+REVIEWER = (DATA / "REVIEWER.md").read_text()
+LOOP_README = (ROOT / "docs" / "loop.md").read_text()
 DOCS = {
-    "loop/README.md": LOOP_README,
+    "docs/loop.md": LOOP_README,
     "README.md": (ROOT / "README.md").read_text(),
-    "loop/interactive.template.md": (LOOP / "interactive.template.md").read_text(),
+    "src/loop/data/interactive.template.md": (
+        DATA / "interactive.template.md"
+    ).read_text(),
     "skills/dev-env-setup/SKILL.md": (
         ROOT / "skills" / "dev-env-setup" / "SKILL.md"
     ).read_text(),
@@ -129,7 +131,9 @@ def test_the_human_queues_use_the_state_labels():
     for label in ("loop:merge", "loop:escalated", "loop:parked"):
         assert label in LOOP_README, label
         assert label in DOCS["README.md"], label
-    assert "bd set-state <id> loop=done" in DOCS["loop/interactive.template.md"]
+    assert (
+        "bd set-state <id> loop=done" in DOCS["src/loop/data/interactive.template.md"]
+    )
 
 
 def _routing_bullet(value: str) -> str:

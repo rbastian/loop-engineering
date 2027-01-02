@@ -10,9 +10,9 @@
 
 import re
 
-from test_pr_markdown import in_order
-from test_review_method import LOOP_README, REVIEWER, TEMPLATE, fenced, section, step
-from test_routing_state import CODER, DOCS
+from .test_pr_markdown import in_order
+from .test_review_method import LOOP_README, REVIEWER, TEMPLATE, fenced, section, step
+from .test_routing_state import CODER, DOCS
 
 README = DOCS["README.md"]
 PHASE0_CODER = section(CODER, "Phase 0 — Resume check (ALWAYS FIRST)")

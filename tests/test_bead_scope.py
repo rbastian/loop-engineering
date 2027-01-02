@@ -1,7 +1,7 @@
 """Coder edits stay within the bead, and the reviewer enforces that (lpe-byd)."""
 
-from test_review_method import REVIEWER
-from test_routing_state import CODER
+from .test_review_method import REVIEWER
+from .test_routing_state import CODER
 
 
 def test_coder_hard_rules_limit_changes_to_the_bead():

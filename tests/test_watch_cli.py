@@ -10,10 +10,17 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
+
+from loop.watch import main
+from loop.watcher import core, render
+from loop.watcher.core import PREFIX_WARNING, agent_name
+from loop.watcher.render import Renderer
+
+from ._watch_helpers import (
     CLAIM,
     ROOT,
     Stop,
@@ -24,14 +31,8 @@ from _watch_helpers import (
     session_log,
     tui_console,
 )
-from watch import main
-from watcher import core, render
-from watcher.core import PREFIX_WARNING, agent_name
-from watcher.render import Renderer
 
 pytestmark = pytest.mark.usefixtures("watch_env")
-
-WATCH = ROOT / "watch.py"
 
 
 def tool(command: str) -> dict:
@@ -162,11 +163,11 @@ def test_ctrl_c_in_follow_restores_the_terminal(monkeypatch, tmp_path):
     assert started and started[0].live is None
 
 
-def test_script_declares_rich_as_a_pep_723_dependency():
-    head = WATCH.read_text().split('"""', 1)[0]
+def test_the_package_declares_rich_as_a_dependency():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
 
-    assert re.search(r'^# requires-python = ">=3\.13"$', head, re.MULTILINE)
-    assert re.search(r'^# dependencies = \["rich"\]$', head, re.MULTILINE)
+    assert any(re.match(r"rich\b", dep) for dep in project["dependencies"])
+    assert project["requires-python"] == ">=3.13"
 
 
 def test_replay_and_stdin_stay_plain_even_with_tui(monkeypatch, tmp_path):

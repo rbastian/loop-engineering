@@ -6,27 +6,17 @@ it returns, then feed the golden agy log through a Watcher to check that the
 printing path and the summary path fold it the same way.
 """
 
-import ast
 import json
 import random
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
-    AGY_MODEL,
-    HYDROGEN,
-    HYDROGEN_TOKENS,
-    agy_log,
-    feed_log,
-    replayed,
-    summarized,
-    summary_of,
-)
-from watch import main
-from watcher.classify import classify_agy_tool
-from watcher.core import Session, Watcher
-from watcher.events import (
+
+from loop.watch import main
+from loop.watcher.classify import classify_agy_tool
+from loop.watcher.core import Session, Watcher
+from loop.watcher.events import (
     Closed,
     Event,
     Marker,
@@ -36,11 +26,24 @@ from watcher.events import (
     ToolCall,
     Usage,
 )
-from watcher.reporters import REPORTERS, Reporter, reporter_for
-from watcher.reporters.agy import AgyReporter
+from loop.watcher.reporters import REPORTERS, Reporter, reporter_for
+from loop.watcher.reporters.agy import AgyReporter
 
-LOOP = Path(__file__).resolve().parents[1]
-FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+from ._watch_helpers import (
+    AGY_MODEL,
+    HYDROGEN,
+    HYDROGEN_TOKENS,
+    agy_log,
+    display_imports,
+    feed_log,
+    replayed,
+    summarized,
+    summary_of,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+LOOP = ROOT / "src" / "loop"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 EVENT_TYPES = Event.__args__
@@ -657,28 +660,13 @@ def test_golden_lines_with_one_key_removed_never_raise():
 
 
 def test_the_agy_reporter_imports_neither_watch_nor_rich():
-    source = (LOOP / "watcher" / "reporters" / "agy.py").read_text()
-    imported = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            imported |= {alias.name.split(".")[0] for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".")[0])
-    assert not imported & {"watch", "rich"}
+    assert not display_imports(LOOP / "watcher" / "reporters" / "agy.py")
 
 
 def test_watch_py_holds_no_agy_event_names():
     source = (LOOP / "watch.py").read_text()
     for name in ("close_agy", "step_update", "agy_step", "estimate_agy"):
         assert name not in source, name
-
-
-def test_the_harness_files_list_the_agy_reporter():
-    files = (LOOP / "harness-files").read_text().splitlines()
-    assert "watcher/reporters/agy.py" in files
-    assert files.index("watcher/reporters/agy.py") == (
-        files.index("watcher/reporters/codex.py") + 1
-    )
 
 
 # --- the fold, and the Watcher on top of it -------------------------------------

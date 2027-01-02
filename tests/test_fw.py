@@ -10,17 +10,24 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from _loop_toml import config, write_loop_toml
-from test_review_method import section
-from test_run_watchdog import write_exe
 
-ROOT = Path(__file__).resolve().parents[2]
+from loop import config
+
+from ._loop_toml import toml_text
+from .test_review_method import section
+
+ROOT = Path(__file__).resolve().parents[1]
 FW = ROOT / "tools" / "fw"
 LOCAL_FW = Path.home() / ".local" / "bin" / "fw"
 COMMENT_BLOCK = (
     b"# Session-only Fireworks launcher for the loop's fw engine.\n"
     b"# This repository's copy of ~/.local/bin/fw, copied 2026-11-09.\n"
 )
+
+
+def write_exe(path: Path, body: str) -> None:
+    path.write_text("#!/bin/bash\n" + body)
+    path.chmod(0o755)
 
 
 def test_tools_fw_matches_the_local_launcher_apart_from_its_comment_block():
@@ -39,7 +46,7 @@ def test_tools_fw_matches_an_installed_copy_that_retains_comment_block(
 ):
     installed = tmp_path / "fw"
     installed.write_bytes(FW.read_bytes())
-    monkeypatch.setattr("test_fw.LOCAL_FW", installed)
+    monkeypatch.setattr("tests.test_fw.LOCAL_FW", installed)
 
     test_tools_fw_matches_the_local_launcher_apart_from_its_comment_block()
 
@@ -93,7 +100,7 @@ def test_setup_skill_offers_to_copy_fw_with_consent():
 
 
 def test_fw_documentation_covers_configuration_costs_limits_and_trials():
-    readme = (ROOT / "loop" / "README.md").read_text()
+    readme = (ROOT / "docs" / "loop.md").read_text()
     text = section(readme, "Running an agent on Fireworks (fw)")
 
     for required in (
@@ -110,25 +117,19 @@ def test_fw_documentation_covers_configuration_costs_limits_and_trials():
 def test_root_readme_links_to_the_fw_documentation():
     readme = (ROOT / "README.md").read_text()
 
-    assert "loop/README.md#running-an-agent-on-fireworks-fw" in readme
-
-
-def test_root_readme_keeps_the_update_link_anchor():
-    readme = (ROOT / "README.md").read_text()
-    loop_readme = (ROOT / "loop" / "README.md").read_text()
-
-    assert "(loop/README.md#update-an-installed-harness)" in readme
-    assert "### Update an installed harness" in loop_readme
+    assert "docs/loop.md#running-an-agent-on-fireworks-fw" in readme
 
 
 @pytest.mark.parametrize("role", ["coder", "reviewer"])
 def test_fw_loop_toml_example_passes_the_config_check(tmp_path, role):
-    readme = (ROOT / "loop" / "README.md").read_text()
+    readme = (ROOT / "docs" / "loop.md").read_text()
     text = section(readme, "Running an agent on Fireworks (fw)")
     example = tomllib.loads(text.split("```toml\n", 1)[1].split("```", 1)[0])
     values = {f"{role}.{key}": value for key, value in example[role].items()}
 
-    loaded = config.load(write_loop_toml(tmp_path / "loop.toml", values))
+    path = tmp_path / "loop.toml"
+    path.write_text(toml_text(values))
+    loaded = config.load(path)
 
     assert loaded[role]["engine"] == "fw"
     assert loaded[role]["model"] == example[role]["model"]

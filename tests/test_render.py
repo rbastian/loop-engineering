@@ -9,7 +9,13 @@ it shows in the header, on the ── session ── body line and in the cost n
 from datetime import datetime, timedelta
 
 import pytest
-from _watch_helpers import (
+
+from loop.watch import main
+from loop.watcher import core
+from loop.watcher.core import Session
+from loop.watcher.render import SESSION_MARK, age_since, phase_line
+
+from ._watch_helpers import (
     BEGAN,
     FW_MODEL,
     LABELLED_LOGS,
@@ -21,10 +27,6 @@ from _watch_helpers import (
     session_log,
     summary_of,
 )
-from watch import main
-from watcher import core
-from watcher.core import Session
-from watcher.render import SESSION_MARK, age_since, phase_line
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 

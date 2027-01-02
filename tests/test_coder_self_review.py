@@ -6,8 +6,8 @@ pass that codex and agy take, written in the prompt itself.
 
 import re
 
-from test_review_method import REVIEWER, section
-from test_routing_state import CODER
+from .test_review_method import REVIEWER, section
+from .test_routing_state import CODER
 
 
 def step(number: int) -> str:

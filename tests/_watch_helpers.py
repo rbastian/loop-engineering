@@ -7,17 +7,36 @@ fixtures (a Watcher, its Renderer, a --tui screen, the environment of
 watch.main) are in conftest.py.
 """
 
+import ast
 import io
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from watch import main
-from watcher import core, summary
-from watcher.core import Session, Watcher
-from watcher.render import Renderer
+from loop.watch import main
+from loop.watcher import core, summary
+from loop.watcher.core import Session, Watcher
+from loop.watcher.render import Renderer
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def display_imports(path: Path) -> set[str]:
+    """The imports in PATH of rich or loop.watch, or of a module under them.
+
+    `from loop import watch` counts as an import of loop.watch, so the check
+    is not vacuous under the loop package.
+    """
+    names = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+            names |= {f"{node.module}.{alias.name}" for alias in node.names}
+    banned = ("rich", "loop.watch")
+    return {n for n in names if any(n == b or n.startswith(b + ".") for b in banned)}
+
 
 STARTED = "2026-10-02T16:43:18.793Z"
 # The next iteration's log, for the `current.jsonl` rollover.

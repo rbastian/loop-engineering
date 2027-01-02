@@ -5,7 +5,7 @@ verified, and writes one 'Acceptance evidence:' note per review round. The
 PR comment carries the same list.
 """
 
-from test_review_method import LOOP_README, REVIEWER, fenced, section, step
+from .test_review_method import LOOP_README, REVIEWER, fenced, section, step
 
 EVIDENCE_NOTE = 'bd note <id> "Acceptance evidence:'
 SUMMARY_NOTE = 'bd note <id> "Review summary:'

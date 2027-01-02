@@ -3,7 +3,7 @@
 Every Claude session log ends in a `result` event carrying total_cost_usd.
 The watcher total spans the logs a watcher has followed; the session figure
 does not. Claude Code has no price for a Fireworks model, so the watcher
-prices an fw session itself from loop/prices.json (lpe-6v6.2), and an agy
+prices an fw session itself from src/loop/data/prices.json (lpe-6v6.2), and an agy
 session from its google entries (lpe-43r).
 """
 
@@ -11,8 +11,12 @@ import json
 from datetime import datetime
 
 import pytest
-import watcher.summary
-from _watch_helpers import (
+
+import loop.watcher.summary
+from loop.watch import main
+from loop.watcher import core
+
+from ._watch_helpers import (
     FW_MODEL,
     NEXT_MODEL,
     RESTARTED,
@@ -26,8 +30,6 @@ from _watch_helpers import (
     session_log,
     usage,
 )
-from watch import main
-from watcher import core
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 
@@ -103,7 +105,7 @@ def test_a_result_without_a_cost_adds_nothing(w, tmp_path):
 
 
 def test_prices_json_has_the_default_fw_model():
-    prices = json.loads((ROOT / "prices.json").read_text())
+    prices = json.loads((ROOT / "src" / "loop" / "data" / "prices.json").read_text())
 
     entry = prices["deepseek-flash-latest"]
     assert entry["provider"] == "fireworks"
@@ -113,7 +115,7 @@ def test_prices_json_has_the_default_fw_model():
 
 
 def test_every_price_entry_is_complete():
-    prices = json.loads((ROOT / "prices.json").read_text())
+    prices = json.loads((ROOT / "src" / "loop" / "data" / "prices.json").read_text())
 
     for model, entry in prices.items():
         assert entry["provider"] in ("fireworks", "openai", "google"), model
@@ -154,7 +156,7 @@ def test_another_providers_entry_does_not_price_the_model(w, fw_prices):
 
 
 def test_without_prices_json_the_note_still_writes(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(watcher.summary, "PRICES_PATH", tmp_path / "missing.json")
+    monkeypatch.setattr(loop.watcher.summary, "PRICES_PATH", tmp_path / "missing.json")
     result = fw_result(**{FW_MODEL: usage(inputs=1_000_000)})
     log = fw_log(tmp_path / "20261105-101500.jsonl", result)
 
@@ -187,7 +189,7 @@ def test_a_malformed_entry_is_no_price(w, tmp_path, monkeypatch):
 
 
 def test_prices_json_has_the_gemini_4_hydrogen_entry():
-    prices = json.loads((ROOT / "prices.json").read_text())
+    prices = json.loads((ROOT / "src" / "loop" / "data" / "prices.json").read_text())
 
     assert prices["gemini-4-hydrogen"] == {
         "provider": "google",

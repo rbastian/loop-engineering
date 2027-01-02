@@ -32,7 +32,7 @@ from loop import run as loop_run
 from ._loop_toml import toml_text
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = loop_run.ENGINES
 
 

@@ -10,9 +10,9 @@ of the Watcher `w`. What watch.main does with --tui is in test_watch_cli.py.
 from datetime import datetime, timedelta
 
 import pytest
-from _watch_helpers import ROOT, rows, tui_console
-from watcher.classify import SKILL_STYLE, classify
-from watcher.render import (
+
+from loop.watcher.classify import SKILL_STYLE, classify
+from loop.watcher.render import (
     LABEL_COLUMN,
     LINE_STYLES,
     PROVIDER_STYLE,
@@ -22,6 +22,8 @@ from watcher.render import (
     header_rows,
     phase_line,
 )
+
+from ._watch_helpers import ROOT, rows, tui_console
 
 rich_console = pytest.importorskip("rich.console")
 
@@ -124,8 +126,9 @@ def test_stop_releases_the_screen_and_is_safe_to_repeat(screen):
 
 
 def test_source_has_no_resize_handler_or_scroll_region():
-    source = (ROOT / "watcher" / "render.py").read_text() + (
-        ROOT / "watch.py"
+    loop = ROOT / "src" / "loop"
+    source = (loop / "watcher" / "render.py").read_text() + (
+        loop / "watch.py"
     ).read_text()
 
     assert "SIGWINCH" not in source

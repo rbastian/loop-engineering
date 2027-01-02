@@ -5,27 +5,15 @@ and check the shared events it returns, then read fw logs through a Watcher
 and watch.main.
 """
 
-import ast
 import json
 import random
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
-    FW_MODEL,
-    Stop,
-    feed_log,
-    fw_log,
-    fw_result,
-    paths,
-    result_line,
-    session_log,
-    summary_of,
-    usage,
-)
-from watcher import core, pricing
-from watcher.classify import SKILL_STYLE
-from watcher.events import (
+
+from loop.watcher import core, pricing
+from loop.watcher.classify import SKILL_STYLE
+from loop.watcher.events import (
     Closed,
     Event,
     Marker,
@@ -37,11 +25,26 @@ from watcher.events import (
     ToolCall,
     Usage,
 )
-from watcher.reporters import REPORTERS, Reporter, reporter_for
-from watcher.reporters.claude import ClaudeReporter
+from loop.watcher.reporters import REPORTERS, Reporter, reporter_for
+from loop.watcher.reporters.claude import ClaudeReporter
 
-LOOP = Path(__file__).resolve().parents[1]
-FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+from ._watch_helpers import (
+    FW_MODEL,
+    Stop,
+    display_imports,
+    feed_log,
+    fw_log,
+    fw_result,
+    paths,
+    result_line,
+    session_log,
+    summary_of,
+    usage,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+LOOP = ROOT / "src" / "loop"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 STAMP = "2026-12-01T10:00:05Z"
@@ -494,14 +497,7 @@ def test_an_overflowing_token_count_costs_unknown():
 
 
 def test_the_claude_reporter_imports_neither_watch_nor_rich():
-    source = (LOOP / "watcher" / "reporters" / "claude.py").read_text()
-    imported = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            imported |= {alias.name.split(".")[0] for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".")[0])
-    assert not imported & {"watch", "rich"}
+    assert not display_imports(LOOP / "watcher" / "reporters" / "claude.py")
 
 
 # --- the fw engine (lpe-6v6.1) -------------------------------------------------

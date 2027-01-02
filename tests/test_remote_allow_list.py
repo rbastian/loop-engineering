@@ -7,10 +7,10 @@ the list does not allow its role.
 import re
 from pathlib import Path
 
-LOOP = Path(__file__).parents[1]
-TEMPLATE = (LOOP / "project.template.md").read_text()
-CODER = (LOOP / "CODER.md").read_text()
-REVIEWER = (LOOP / "REVIEWER.md").read_text()
+DATA = Path(__file__).parents[1] / "src" / "loop" / "data"
+TEMPLATE = (DATA / "project.template.md").read_text()
+CODER = (DATA / "CODER.md").read_text()
+REVIEWER = (DATA / "REVIEWER.md").read_text()
 
 HEADING = "### Remote actions"
 

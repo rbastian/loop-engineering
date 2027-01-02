@@ -32,8 +32,8 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")
 LOGS = [name for engine in ENGINES for name in (engine, f"{engine}-crash")]
 ARGS = ("--agent", "Ralph", "--prefix", "lpe")
@@ -41,7 +41,7 @@ ARGS = ("--agent", "Ralph", "--prefix", "lpe")
 
 def watch(env: dict, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["uv", "run", "--quiet", "loop/watch.py", *args, *ARGS],
+        ["uv", "run", "--quiet", "loop", "watch", *args, *ARGS],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -65,7 +65,7 @@ def env(tmp_path) -> dict:
 
 @pytest.mark.parametrize("name", LOGS)
 def test_the_replay_and_the_summary_match_the_expected_files(env, name):
-    log = f"loop/tests/fixtures/watch/{name}.jsonl"
+    log = f"tests/fixtures/watch/{name}.jsonl"
 
     replay = watch(env, "--file", log, "--replay")
     assert replay.returncode == 0, replay.stderr.decode()

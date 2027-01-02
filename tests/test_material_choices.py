@@ -9,13 +9,14 @@ that the bead leaves open parks the bead with a `Spec change proposed:` note.
 import re
 
 import pytest
-from test_pr_markdown import in_order
-from test_prompt_defects import BLOCKING_RULES, bullet, table_row
-from test_review_bead import AGENT, SKILL
-from test_review_method import LOOP_README, REVIEWER, fenced, section, step
-from test_routing_state import CODER, DOCS
 
-TEMPLATE = DOCS["loop/interactive.template.md"]
+from .test_pr_markdown import in_order
+from .test_prompt_defects import BLOCKING_RULES, bullet, table_row
+from .test_review_bead import AGENT, SKILL
+from .test_review_method import LOOP_README, REVIEWER, fenced, section, step
+from .test_routing_state import CODER, DOCS
+
+TEMPLATE = DOCS["src/loop/data/interactive.template.md"]
 README = DOCS["README.md"]
 SKILL_TEXT = SKILL.read_text()
 COLD_READER = AGENT.read_text()
@@ -257,7 +258,7 @@ def test_the_readme_says_which_choices_reach_the_human():
     assert "ask me about each gap in the specification" in README
 
 
-@pytest.mark.parametrize("text", [README, LOOP_README], ids=["README", "loop/README"])
+@pytest.mark.parametrize("text", [README, LOOP_README], ids=["README", "docs/loop"])
 def test_every_sound_departure_sentence_says_routine(text):
     for sentence in re.split(r"(?<=\.) ", text):
         if (

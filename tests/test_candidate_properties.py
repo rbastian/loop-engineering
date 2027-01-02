@@ -10,10 +10,11 @@ the test generates the inputs that the criterion names.
 import re
 
 import pytest
-from test_material_choices import coder_step
-from test_pr_markdown import in_order
-from test_review_bead import AGENT, ROOT, SKILL, SOURCE
-from test_review_method import LOOP_README, REVIEWER, section, step
+
+from .test_material_choices import coder_step
+from .test_pr_markdown import in_order
+from .test_review_bead import AGENT, ROOT, SKILL, SOURCE
+from .test_review_method import LOOP_README, REVIEWER, section, step
 
 SKILL_TEXT = SKILL.read_text()
 COLD_READER = AGENT.read_text()
@@ -149,17 +150,17 @@ def test_the_blocking_list_has_no_new_entry():
     assert "property" not in blocking
 
 
-# Criterion 5: loop/README.md.
+# Criterion 5: docs/loop.md.
 def test_the_loop_readme_describes_candidate_properties():
     text = section(LOOP_README, "Review a bead before assignment")
     assert "candidate propert" in text
     assert "material" in text
     good = (
         "For any valid loop.toml and any set of names in it that are empty or "
-        "only whitespace, config.py check reports exactly those names. "
+        "only whitespace, loop config check reports exactly those names. "
         f"{CLOSING}"
     )
-    weak = "For any loop.toml, config.py check works correctly."
+    weak = "For any loop.toml, loop config check works correctly."
     assert good in text
     assert weak in text
     assert in_order(text, [good, weak])
@@ -170,8 +171,8 @@ def test_the_loop_readme_describes_candidate_properties():
     "path",
     [
         *sorted(p for p in SOURCE.rglob("*") if p.is_file()),
-        ROOT / "loop/CODER.md",
-        ROOT / "loop/REVIEWER.md",
+        ROOT / "src/loop/data/CODER.md",
+        ROOT / "src/loop/data/REVIEWER.md",
     ],
     ids=lambda path: str(path.relative_to(ROOT)),
 )

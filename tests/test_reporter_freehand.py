@@ -9,29 +9,18 @@ watcher does with an engine that has no reporter, and how freehand logs read
 through the Watcher and watch.main.
 """
 
-import ast
 import json
 import random
 import re
 from pathlib import Path
 
 import pytest
-from _watch_helpers import (
-    FH_MODEL,
-    feed_log,
-    fh,
-    fh_log,
-    fh_result,
-    replayed,
-    session_line,
-    summarized,
-    summary_of,
-)
-from watch import main
-from watcher import core
-from watcher.classify import classify_command
-from watcher.core import Session
-from watcher.events import (
+
+from loop.watch import main
+from loop.watcher import core
+from loop.watcher.classify import classify_command
+from loop.watcher.core import Session
+from loop.watcher.events import (
     Closed,
     Event,
     Marker,
@@ -41,14 +30,28 @@ from watcher.events import (
     ToolCall,
     Usage,
 )
-from watcher.reporters import REPORTERS, Reporter, reporter_for
-from watcher.reporters.agy import AgyReporter
-from watcher.reporters.claude import ClaudeReporter
-from watcher.reporters.codex import CodexReporter
-from watcher.reporters.freehand import FreehandReporter
+from loop.watcher.reporters import REPORTERS, Reporter, reporter_for
+from loop.watcher.reporters.agy import AgyReporter
+from loop.watcher.reporters.claude import ClaudeReporter
+from loop.watcher.reporters.codex import CodexReporter
+from loop.watcher.reporters.freehand import FreehandReporter
 
-LOOP = Path(__file__).resolve().parents[1]
-FIXTURES = LOOP / "tests" / "fixtures" / "watch"
+from ._watch_helpers import (
+    FH_MODEL,
+    display_imports,
+    feed_log,
+    fh,
+    fh_log,
+    fh_result,
+    replayed,
+    session_line,
+    summarized,
+    summary_of,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+LOOP = ROOT / "src" / "loop"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 EVENT_TYPES = Event.__args__
@@ -438,21 +441,8 @@ def test_golden_lines_with_one_key_removed_never_raise():
 # --- the module boundaries ------------------------------------------------------
 
 
-def imports_of(path: Path) -> set[str]:
-    imported = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            imported |= {alias.name.split(".")[0] for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".")[0])
-    return imported
-
-
 def test_the_freehand_reporter_imports_neither_watch_nor_rich():
-    assert not imports_of(LOOP / "watcher" / "reporters" / "freehand.py") & {
-        "watch",
-        "rich",
-    }
+    assert not display_imports(LOOP / "watcher" / "reporters" / "freehand.py")
 
 
 def test_watch_py_holds_no_freehand_event_names():
@@ -477,14 +467,6 @@ def test_the_old_cost_and_engine_tables_are_gone_from_the_code():
     for path in sources:
         for number, line in enumerate(path.read_text().splitlines(), 1):
             assert not pattern.search(line), f"{path.name}:{number}: {line}"
-
-
-def test_the_harness_files_list_the_freehand_reporter():
-    files = (LOOP / "harness-files").read_text().splitlines()
-    assert "watcher/reporters/freehand.py" in files
-    assert files.index("watcher/reporters/freehand.py") == (
-        files.index("watcher/reporters/agy.py") + 1
-    )
 
 
 # --- the fold, and the Watcher on top of it -------------------------------------

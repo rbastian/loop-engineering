@@ -11,7 +11,11 @@ import json
 import re
 
 import pytest
-from _watch_helpers import (
+
+from loop.watch import main
+from loop.watcher.classify import bead_in, bead_patterns, classify
+
+from ._watch_helpers import (
     CLAIM,
     COMMIT,
     HEREDOC_TEST_EDIT,
@@ -26,8 +30,6 @@ from _watch_helpers import (
     prefixed_commands,
     session_log,
 )
-from watch import main
-from watcher.classify import bead_in, bead_patterns, classify
 
 pytestmark = pytest.mark.usefixtures("watch_env")
 
@@ -173,7 +175,7 @@ def test_the_review_marker_matches_the_one_alice_is_told_to_write(marker):
     round that the human resumes after `Review not run` is `restarted`
     (lpe-cd2). A session after a rebase or a decision writes a
     `resumed` note with the round and the branch sha (lpe-kls)."""
-    alice = (ROOT / "REVIEWER.md").read_text()
+    alice = (ROOT / "src" / "loop" / "data" / "REVIEWER.md").read_text()
     (quoted,) = [
         found[1]
         for line in alice.splitlines()
@@ -197,7 +199,7 @@ def test_the_review_marker_matches_the_one_alice_is_told_to_write(marker):
 def test_the_escalated_branch_check_names_only_started_and_restarted():
     """The escalated route compares the branch head with the sha of the newest
     started or restarted note. The resumed notes must not take part (lpe-kls)."""
-    alice = (ROOT / "REVIEWER.md").read_text()
+    alice = (ROOT / "src" / "loop" / "data" / "REVIEWER.md").read_text()
     (line,) = [x for x in alice.splitlines() if "**The branch changed**" in x]
     assert "Review round <n> started" in line
     assert "Review round <n> restarted" in line
