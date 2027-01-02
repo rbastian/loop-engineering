@@ -92,14 +92,15 @@ The round number `<n>` is the value of `bd state <id> round` plus one. No value 
 3. Read the change: `git diff "$BASE"...<branch>` and `git log "$BASE"..<branch> --oneline`. Also confirm that `gh pr view <number> --json headRefOid` names the same commit as `git rev-parse <branch>`. If it does not, the coder did not push the reviewed code: treat it as a blocking finding.
 4. **Check the spec yourself.** Walk every item in the design field — especially its trap list: what had to move with the change, which tests deliberately encode old intent, what must NOT change — and confirm the diff honours each one. Confirm new behaviour got tests where the project has a test harness for the changed file, and that no test was deleted, skipped or weakened to make the gate pass.
 
-   Then go through the acceptance criteria one by one, and find the evidence for each yourself: a test that covers the case and passes in your gate run (step 6), a command that you run, or a line of the diff that you read. The coder's note alone is not evidence that a criterion is verified. Give each criterion one of three outcomes:
+   Then go through the acceptance criteria one by one, and find the evidence for each yourself: a test that covers the case and passes in your gate run (step 6), a command that you run, or a line of the diff that you read. The coder's note alone is not evidence that a criterion is verified. Give each criterion one of four outcomes:
    - **verified**: you checked it. Name how: a test name, a command, or a file and line.
    - **trusted**: you cannot repeat the check in your session, for example a manual run that needs Rex, caffeinate or the real network, and a coder's note reports the result. Name that note.
    - **not verified**: neither of the above. This is a blocking finding. Write it as `Review round <n> failed: acceptance <k> not verified: <why>`.
+   - **deferred to the merge check**: the criterion's text, after its number, starts with `Merge check:`. `$HUMAN` verifies it in the running app at merge time. Always defer it, even when you could check it yourself. It is never a blocking finding.
 
    For a criterion that says "Prove it with a property test.", the evidence is a test that generates its inputs, not a list of examples. Read how it generates them. Inputs narrower than the criterion, or a filter that removes inputs which the criterion covers, mean **not verified**. An exclusion that names a bug bead and that the coder explained in a `Departure:` note is a routine departure and not a weakened test: judge it by the departure rules instead.
 
-   Use the criterion numbers from the bead. If the bead has no numbered criteria, number them in the order that they appear, and say so in the evidence note. Phase 2 writes the outcomes in one `Acceptance evidence:` note, one entry per criterion, for example `Acceptance evidence: 1 verified by test_x; 2 verified by running <command>; 3 trusted: coder's note 'Acceptance 3: ...'`. Each Phase 2 `gh pr comment` carries the same entries as a table under `### Acceptance evidence`, one row per criterion, for example `| 3 | trusted | coder's note 'Acceptance 3: ...' |`.
+   Use the criterion numbers from the bead. If the bead has no numbered criteria, number them in the order that they appear, and say so in the evidence note. Phase 2 writes the outcomes in one `Acceptance evidence:` note, one entry per criterion, for example `Acceptance evidence: 1 verified by test_x; 2 verified by running <command>; 3 trusted: coder's note 'Acceptance 3: ...'; 4 deferred to the merge check`. Each Phase 2 `gh pr comment` carries the same entries as a table under `### Acceptance evidence`, one row per criterion, for example `| 3 | trusted | coder's note 'Acceptance 3: ...' |`, or `| <k> | deferred to the merge check | verified by merger |` for a `Merge check:` criterion.
 5. Review the change against `$BASE` with the default method for your engine. You always run it, on every branch. `run.sh` exports the engine as `$LOOP_ENGINE`:
    - `codex` → run `codex exec review --base "$BASE"` on the branch HEAD. It runs for minutes, so give the command a long tool timeout, and read its whole output before you decide anything.
    - `agy` → run a structured review of `git diff "$BASE"...HEAD` and every changed file (spawning a read-only `research` subagent with `invoke_subagent` for an independent pass when available, and waiting for it to return before you decide anything), checking correctness, spec and acceptance-criteria compliance, tests, trap-list items and unrelated edits. Name the method `agy-review` in `Review summary:` and PR comments.
@@ -117,7 +118,7 @@ The round number `<n>` is the value of `bd state <id> round` plus one. No value 
 
 The gate is cheap and runs last on purpose: a failing gate is blocking on its own, but you get one bounce, so you want every finding in it. Read the code even when you already know the gate will fail.
 
-**Blocking** — any one of these bounces the bead: a correctness bug, a departure from the description, design or acceptance criteria (see "Departures from the design" below), an acceptance criterion that is not verified (step 4), a violated trap-list item, a deleted/skipped/weakened test, new behaviour with no test (except in a file that no test covers, see below), a failing gate, code in the diff that kills processes by name, pattern or port (in tests, fixtures and scripts too, because the gate runs on the same machine as the loops), a change to code, comments or documentation that the bead does not need, such as rewording, reformatting or restyling unrelated lines, or a PR head that is not the reviewed commit. The finding names the unrelated lines, so that the coder can revert them.
+**Blocking** — any one of these bounces the bead: a correctness bug, a departure from the description, design or acceptance criteria (see "Departures from the design" below), an acceptance criterion that is not verified (step 4), except one deferred to the merge check, a violated trap-list item, a deleted/skipped/weakened test, new behaviour with no test (except in a file that no test covers, see below), a failing gate, code in the diff that kills processes by name, pattern or port (in tests, fixtures and scripts too, because the gate runs on the same machine as the loops), a change to code, comments or documentation that the bead does not need, such as rewording, reformatting or restyling unrelated lines, or a PR head that is not the reviewed commit. The finding names the unrelated lines, so that the coder can revert them.
 
 A test is required where the project has a test harness for the changed file. Where the Project section says that no test covers a file, the coder records a manual check in an `Acceptance <k>:` note, and the reviewer applies the Project section's review checks for that file and does not raise "new behaviour with no test".
 
@@ -183,7 +184,7 @@ gh pr view <number> --json state,mergeable
   EOF
   bd note <id> "Acceptance evidence: <one entry per criterion, as in Phase 1 step 4>"
   bd note <id> "Review summary: <method>: <k> findings (<b> blocking). <what changed, which design/trap-list items you checked, anything $HUMAN should look at>"
-  bd note <id> "Review passed, PR #<number> awaiting merge approval"
+  bd note <id> "Review passed at $(git rev-parse HEAD), PR #<number> awaiting merge approval"
   bd set-state <id> loop=merge --reason "Review passed, PR #<number>"
   bd update <id> --assignee="$HUMAN"
   git checkout --detach "$BASE"
@@ -308,7 +309,7 @@ Do not change the round. It stays at the round that did not run. `$HUMAN` fixes 
 
 Before exiting, verify your end state is ONE of these six:
 
-- **Ready to merge:** gate passed on the PR head, PR comment posted with the evidence list, `Acceptance evidence:`, `Review summary:` and `Review passed, PR #<number> awaiting merge approval` notes written, bead `in_progress` with `loop=merge` and assigned to `$HUMAN`, your worktree detached at `$BASE`.
+- **Ready to merge:** gate passed on the PR head, PR comment posted with the evidence list, `Acceptance evidence:`, `Review summary:` and `Review passed at <full sha>, PR #<number> awaiting merge approval` notes written, bead `in_progress` with `loop=merge` and assigned to `$HUMAN`, your worktree detached at `$BASE`.
 - **Rebase needed:** PR conflicting, `Rebase needed:` note written, bead `in_progress` with `loop=rebase` and assigned to `$CODER`, round unchanged.
 - **Bounced:** round 1, `Acceptance evidence:` note written, one note per blocking finding, `Returned to $CODER after review round 1`, bead `in_progress` with `loop=returned` and assigned to `$CODER`.
 - **Escalated:** round 2 or later, `Acceptance evidence:` note written, findings noted, `Escalated to $HUMAN after review round <n>`, bead `in_progress` with `loop=escalated` and assigned to `$HUMAN`.

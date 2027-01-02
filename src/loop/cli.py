@@ -7,6 +7,7 @@
   loop run ...      run the coder or reviewer agent loop
   loop layout ...   open the loop and watcher panes in Rex, or print them
   loop init ...     set up a project for the loop and create the worktrees
+  loop resume ...   resume a parked, escalated or blocked bead with a decision
 
 Each subcommand's module is imported only when it runs, so that, for example,
 `loop watch --summary` loads no display code. Everything after the
@@ -31,6 +32,10 @@ COMMANDS = {
     "init": (
         "loop.init",
         "Initialize a project for the loop CLI and create agent worktrees",
+    ),
+    "resume": (
+        "loop.resume",
+        "Resume a parked, escalated or blocked bead with a decision",
     ),
 }
 

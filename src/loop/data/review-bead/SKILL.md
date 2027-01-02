@@ -7,7 +7,7 @@ description: Review existing beads before they are assigned to the coder, to che
 
 A bead is ready when the coder can implement it without guessing. The coder sees only the bead, the code and `.loop/project.md`. It does not see the conversation in which the bead was written. Most review bounces come from things a bead did not say: a rule for all inputs that was tested with a few examples, or a kind of bad input the bead never mentioned.
 
-The coder's name, engine and model are `coder.name`, `coder.engine` and `coder.model` in `.loop/loop.toml`. Read one with `uv run --quiet .loop/config.py get coder.name`. Below, `<coder>` is that name.
+The coder's name, engine and model are `coder.name`, `coder.engine` and `coder.model` in `.loop/loop.toml`. Read one with `loop config get coder.name`. Below, `<coder>` is that name.
 
 **Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
 
@@ -24,7 +24,7 @@ Review one bead at a time. Several beads can have their cold reads run in parall
 
 Start the `cold-reader` agent (`.claude/agents/cold-reader.md`) and give it only the bead ID. It has not seen the conversation, and its brief is in its own file. Do not tell it what you think is wrong, and do not summarize the bead for it.
 
-When `coder.engine` is `claude`, the agent runs on the coder's model, `coder.model`. When the coder runs on another engine (`codex`, `agy` or `fw`), the agent file has no model, so the cold read runs on a different model than the coder. The result note in step 6 must then say so.
+When `coder.engine` is `claude`, the agent runs on the coder's model, `coder.model`. When the coder runs on another engine (`codex`, `agy`, `fw` or `freehand`), the agent file has no model, so the cold read runs on a different model than the coder. The result note in step 6 must then say so.
 
 If the `cold-reader` agent is not available in the session, start a fresh general agent, on `coder.model` when `coder.engine` is `claude`, and give it the brief from that file with the bead ID.
 
@@ -35,7 +35,7 @@ Check the bead yourself against this list. The cold read finds what is unclear; 
 - **Description** says why the bead exists and what it delivers, in terms the person would recognize.
 - **Design** names the module, the functions and models with their signatures, and every field with its type. Each numeric field has a type and a range. This holds also where the bead leaves a model's shape to the coder: say that its numeric fields have bounded types.
 - **Decisions** made by the person are in the bead, marked with their name and date. Each routine choice that you settled is in the design as "Decision by the agent: <choice> because <reason>". The coder is not asked to choose between designs.
-- **Acceptance criteria** are numbered. Each one can be proved by a test or a command.
+- **Acceptance criteria** are numbered. Each one can be proved by a test or a command, except a criterion whose text, after its number, starts with `Merge check:`: the merger verifies it in the running app.
 - **Rules for all inputs** are written as "for any ..." and say "prove it with a property test". A rule such as "bad input is rejected" is this kind of rule.
 - **Bad-input families** are listed for each input the bead accepts, with the result for each: the error code, the field path and the exit code.
 - **Errors** have stable codes and field paths. The bead says whether every problem is reported together or only the first.
