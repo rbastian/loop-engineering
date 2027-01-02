@@ -14,6 +14,7 @@ import importlib.metadata
 import io
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,11 +29,13 @@ from hypothesis import strategies as st
 
 from loop import cli, resources
 from loop import run as loop_run
+from loop.watcher.core import Session
+from loop.watcher.core import label as core_label
 
 from ._loop_toml import toml_text
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = loop_run.ENGINES
 
 
@@ -1058,10 +1061,205 @@ def test_copy_output_copies_every_byte_to_every_working_sink(chunks, breaks_at):
     assert ("broken-sink" in stderr.getvalue()) == (len(chunks) > breaks_at)
 
 
-# --- AC6: the legacy loop stays as it is --------------------------------------
+# --- AC6: the package reads no legacy harness file ---------------------------
 
 
 def test_the_package_runs_no_watch_py_and_reads_no_harness_stamp():
     text = (ROOT / "src/loop/run.py").read_text()
     assert "watch.py" not in text
     assert "HARNESS_VERSION" not in text
+
+
+# --- keep-awake, pauses, exit codes, labels and engine flags ------------------
+
+
+def counting_sleep(tmp_path: Path, on_pause: str) -> None:
+    """A fake sleep that counts its 30-second pauses in $WORK/pauses, with $n
+    as the count, and then runs ON_PAUSE. Other sleeps run for real."""
+    write_exe(
+        tmp_path / "bin/sleep",
+        '[ "$1" = 30 ] || exec /bin/sleep "$@"\n'
+        'n=$(( $(cat "$WORK/pauses" 2>/dev/null || echo 0) + 1 ))\n'
+        'echo "$n" >"$WORK/pauses"\n' + on_pause,
+    )
+
+
+def test_keep_awake_runs_the_session_under_caffeinate(tmp_path):
+    env = setup_loop(tmp_path)
+    write_exe(
+        tmp_path / "bin/caffeinate",
+        'echo "$@" >"$WORK/caffeinate.args"\nshift\nexec "$@"\n',
+    )
+    env["LOOP_KEEP_AWAKE"] = "1"
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert "claude exited with 0" in result.stdout, result.stdout + result.stderr
+    args = (tmp_path / "caffeinate.args").read_text().split()
+    assert args[:3] == ["-i", "claude", "-p"]
+
+
+def test_keep_awake_without_caffeinate_warns_and_continues(tmp_path):
+    env = setup_loop(tmp_path)
+    # /usr/bin holds caffeinate, so link every other tool it holds.
+    usr_bin = tmp_path / "usr-bin"
+    usr_bin.mkdir()
+    for tool in Path("/usr/bin").iterdir():
+        if tool.name != "caffeinate":
+            (usr_bin / tool.name).symlink_to(tool)
+    env["PATH"] = f"{tmp_path / 'bin'}:{usr_bin}:/bin"
+    if shutil.which("caffeinate", path=env["PATH"]):
+        pytest.skip("caffeinate is on the reduced PATH on this machine")
+    env["LOOP_KEEP_AWAKE"] = "1"
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert result.stdout.count("WARNING: caffeinate not found") == 1
+    assert "claude exited with 0" in result.stdout
+
+
+def test_keep_awake_is_off_by_default(tmp_path):
+    env = setup_loop(tmp_path)
+    write_exe(tmp_path / "bin/caffeinate", 'touch "$WORK/caffeinate.args"\n')
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert "claude exited with 0" in result.stdout
+    assert not (tmp_path / "caffeinate.args").exists()
+
+
+def test_a_killed_sleep_does_not_end_the_loop(tmp_path):
+    env = setup_loop(tmp_path)
+    write_exe(tmp_path / "bin/bd", "echo '[]'\n")
+    # The first pause kills itself with SIGKILL, the third stops the loop.
+    counting_sleep(
+        tmp_path, 'case "$n" in\n  1) kill -9 $$ ;;\n  3) kill -TERM $PPID ;;\nesac\n'
+    )
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert (tmp_path / "pauses").read_text() == "3\n"
+    assert result.stdout.count("No beads for test-a") == 3
+    assert result.returncode == 143
+
+
+def test_a_session_that_a_signal_killed_reports_128_plus_n(tmp_path):
+    env = setup_loop(tmp_path, "kill -KILL $$\n")
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert "claude exited with 137" in result.stdout, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex", "agy"])
+def test_a_missing_agent_reports_127_and_the_loop_goes_on(tmp_path, engine):
+    env = setup_loop(tmp_path, agent=engine)
+    env["LOOP_ENGINE"] = engine
+    (tmp_path / "bin" / engine).unlink()
+    counting_sleep(tmp_path, '[ "$n" -lt 2 ] || kill -TERM $PPID\n')
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert result.stdout.count(f"{engine} exited with 127") == 2, result.stdout
+    assert result.returncode == 143
+
+
+@pytest.mark.parametrize(
+    "engine, model, message",
+    [
+        ("fw", "m", "ERROR: LOOP_ENGINE=fw needs fw on PATH"),
+        (
+            "freehand",
+            "claude-opus-5-5",
+            (
+                "ERROR: LOOP_ENGINE=freehand needs freehand on PATH "
+                "(install it with: uv tool install freehand-ai)"
+            ),
+        ),
+    ],
+)
+def test_fw_or_freehand_not_on_path_stops_the_loop_at_start(
+    tmp_path, engine, model, message
+):
+    env = setup_loop(tmp_path, agent=engine)
+    env.update(LOOP_ENGINE=engine, LOOP_MODEL=model)
+    (tmp_path / "bin" / engine).unlink()
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert result.returncode == 1
+    assert message in result.stdout
+    assert "session starts" not in result.stdout
+
+
+def test_the_session_line_escapes_quotes_and_keeps_non_ascii():
+    line = loop_run.session_line("claude", 'möd"el', "2026-12-31T10:00:00+0100")
+    assert (
+        line
+        == (
+            '{"type":"loop.session","engine":"claude","model":"möd\\"el",'
+            '"started":"2026-12-31T10:00:00+0100"}\n'
+        ).encode()
+    )
+
+
+LABELS = [
+    ("claude", "claude-opus-5-5", "cc/claude-opus-5-5"),
+    ("codex", "gpt-5.5", "codex/gpt-5.5"),
+    ("codex", "", "codex/codex default"),
+    ("agy", "gemini-4-neon-high", "agy/gemini-4-neon-high"),
+    ("agy", "", "agy/agy default"),
+    ("fw", "deepseek-flash-latest[1m]", "cc@fw/deepseek-flash-latest[1m]"),
+    ("freehand", "claude-opus-5-5", "fh/claude-opus-5-5"),
+]
+
+
+@pytest.mark.parametrize("engine, model, expected", LABELS)
+def test_the_loop_and_the_watcher_give_the_same_label(engine, model, expected):
+    session = Session()
+    session.engine, session.model = engine, model
+    assert session.label == expected
+    assert core_label(engine, model) == expected
+    assert loop_run.label is core_label
+
+
+@pytest.mark.parametrize(
+    "engine, model, expected", [row for row in LABELS if row[0] in ("codex", "agy")]
+)
+def test_the_startup_block_prints_the_watcher_label(tmp_path, engine, model, expected):
+    env = setup_loop(tmp_path, agent=engine)
+    env.update(LOOP_ENGINE=engine, LOOP_MODEL=model)
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert f"harness  {expected}\n" in result.stdout, result.stdout + result.stderr
+    assert f"on {expected}: session starts" in result.stdout
+
+
+def test_agy_gets_the_model_and_the_effort(tmp_path):
+    env_extra = {"LOOP_ENGINE": "agy", "LOOP_MODEL": "gemini-4-neon"}
+    env_extra["LOOP_EFFORT"] = "medium"
+    result = run_engine(tmp_path, "agy", env_extra)
+    assert result.returncode == 143, result.stdout + result.stderr
+    args = agent_args(tmp_path)
+    assert args[2:] == [
+        "--dangerously-skip-permissions",
+        "--model",
+        "gemini-4-neon",
+        "--effort",
+        "medium",
+    ]
+
+
+@pytest.mark.parametrize("stream_log", [True, False])
+@pytest.mark.parametrize("effort", ["high", ""])
+def test_freehand_gets_effort_and_json_only_when_set(tmp_path, stream_log, effort):
+    env_extra = {"LOOP_ENGINE": "freehand", "LOOP_MODEL": "gpt-6.2-sol"}
+    if stream_log:
+        env_extra.update(LOOP_STREAM_LOG="1", LOOP_LOG_DIR=str(tmp_path / "logs"))
+    if effort:
+        env_extra["LOOP_EFFORT"] = effort
+    result = run_engine(tmp_path, "freehand", env_extra)
+    assert result.returncode == 143, result.stdout + result.stderr
+    expected = ["--model", "gpt-6.2-sol", "--provider", "openai-responses"]
+    if effort:
+        expected += ["--effort", effort]
+    if stream_log:
+        expected.append("--json")
+    assert agent_args(tmp_path)[2:] == expected
+
+
+def test_fw_gets_the_effort_before_the_claude_flags(tmp_path):
+    body = '[ "$3" = --check ] && exit 0\n'
+    env_extra = {"LOOP_ENGINE": "fw", "LOOP_MODEL": "m", "LOOP_EFFORT": "low"}
+    result = run_engine(tmp_path, "fw", env_extra, body)
+    assert result.returncode == 143, result.stdout + result.stderr
+    assert agent_args(tmp_path)[5:8] == [
+        "--effort",
+        "low",
+        "--dangerously-skip-permissions",
+    ]

@@ -3,6 +3,7 @@
 import importlib
 import importlib.metadata
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -15,8 +16,9 @@ from loop import cli
 from ._loop_toml import toml_text
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "loop" / "tests" / "fixtures" / "watch"
+FIXTURES = ROOT / "tests" / "fixtures" / "watch"
 ENGINES = ("claude", "fw", "codex", "agy", "freehand")
+SUBCOMMANDS = ("config", "init", "layout", "queue", "resume", "run", "watch")
 LOGS = [name for engine in ENGINES for name in (engine, f"{engine}-crash")]
 
 
@@ -44,8 +46,8 @@ def test_version(capsys):
 def test_help(flag, capsys):
     assert cli.main([flag]) == 0
     out = capsys.readouterr().out
-    for command in ("config", "watch", "queue"):
-        assert command in out
+    listed = re.findall(r"^  (\w+)  ", out, re.MULTILINE)
+    assert sorted(listed) == list(SUBCOMMANDS)
 
 
 def test_no_subcommand_is_a_usage_error(capsys):
@@ -107,6 +109,8 @@ def test_uv_run_loop_version_and_help():
     assert version.stdout.startswith("loop ")
     help_ = uv_loop("--help")
     assert help_.returncode == 0, help_.stderr
+    usage = re.search(r"\{([a-z,]+)\}", help_.stdout).group(1)
+    assert sorted(usage.split(",")) == list(SUBCOMMANDS)
 
 
 def test_uv_run_loop_config_check(tmp_path):
@@ -153,7 +157,7 @@ def golden_env(tmp_path) -> dict:
 
 @pytest.mark.parametrize("name", LOGS)
 def test_loop_watch_summary_matches_the_golden_file(golden_env, name):
-    log = f"loop/tests/fixtures/watch/{name}.jsonl"
+    log = f"tests/fixtures/watch/{name}.jsonl"
     result = subprocess.run(
         [
             "uv",

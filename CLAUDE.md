@@ -38,18 +38,28 @@ Ralph implements beads. Alice reviews them. You and the person refine each bead 
 
 **Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
 
-You can read any code, and you can change bead records, `CLAUDE.md` and `AGENTS.md`. Do not claim a bead, create a branch for it, or change its code, prompts or scripts. If the person asks you to implement a bead, offer to refine and assign it instead. The person can override this rule for one task.
+You can read any code, and you can change bead records, `CLAUDE.md` and `AGENTS.md`. Run every bd command that changes a bead as Rob Bastian, with `BEADS_ACTOR="Rob Bastian"` in front of it, for example `BEADS_ACTOR="Rob Bastian" bd update <id> --assignee=Ralph`. Do not claim a bead, create a branch for it, or change its code, prompts or scripts. If the person asks you to implement a bead, offer to refine and assign it instead. The person can override this rule for one task.
+
+### Resume a parked bead
+
+A bead with the state `loop:parked` or `loop:escalated` waits for a decision from Rob Bastian. When the person decides, hand the bead back with one command, the only way to resume it:
+
+```bash
+loop resume <id> --to <coder|reviewer> --note "<the decision>"
+```
+
+It writes the decision as a note and assigns the bead to the agent, as Rob Bastian. It does not change the state: the agent reads it when it resumes. Do not set the state or the assignee of a parked bead by hand.
 
 ### The GitHub remote
 
-This session acts as the GitHub account in `GITHUB_ACCOUNT` in `.loop/project.md`. Run each `gh` command as that account, for example `GH_TOKEN=$(gh auth token --user <account>) gh pr view <number>`, and do not switch the active `gh` account. Do not push, open, comment on, merge or close pull requests. Do not change anything else on the remote, unless the person asks you to do that one task.
+This session acts as the GitHub account in `ship.github_account` in `.loop/loop.toml`. Run each `gh` command as that account, for example `GH_TOKEN=$(gh auth token --user <account>) gh pr view <number>`, and do not switch the active `gh` account. Do not push, open, comment on, merge or close pull requests. Do not change anything else on the remote, unless the person asks you to do that one task.
 
 ### After a merge
 
 Beads with the state label `loop:merge` wait for Rob Bastian to approve and merge their pull requests. List them with `bd list --label loop:merge`. After Rob Bastian merges a pull request, you can do the next steps for them:
 
-1. Close the bead: `bd close <id>`.
-2. Mark the bead done: `bd set-state <id> loop=done`.
+1. Close the bead: `BEADS_ACTOR="Rob Bastian" bd close <id>`.
+2. Mark the bead done: `BEADS_ACTOR="Rob Bastian" bd set-state <id> loop=done`.
 3. Fast-forward `main` in the primary checkout: `git pull --ff-only`.
 <!-- END LOOP INTERACTIVE -->
 
