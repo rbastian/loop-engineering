@@ -4,9 +4,9 @@ This section gives the facts about this project. The prompt above refers to it a
 
 ## What the project is
 
-loop-engineering holds the scripts and prompts that run two headless coding agents, a coder and a reviewer, as a team that works through a beads queue. Developers install it into their own projects with the dev-env-setup skill. This repository also runs the loop on itself, so the files in `.loop/` are an installed copy of the files in `loop/`.
+loop-engineering is the `loop` Python CLI and prompt package that runs two headless coding agents, a coder and a reviewer, as a team working through a beads queue. Developers install it with `uv tool install` (or pin per project via `uvx`) and set up projects with `loop init` / `/dev-env-setup`.
 
-Do not change `.loop/`. It is the installed copy that runs this loop, and the human updates it from `loop/` after a merge. Make every harness change in `loop/` or `skills/`. Do not change `.beads/`, `.claude/`, `.codex/` or `.agents/`, and do not change the beads section of `CLAUDE.md` or `AGENTS.md`. `bd setup` writes those
+Do not change `.loop/`. It is this repository's live loop config/harness. Make every harness change in `src/loop/`, `tests/`, `docs/`, or `skills/`. Do not change `.beads/`, `.claude/`, `.codex/` or `.agents/`, and do not change the beads section of `CLAUDE.md` or `AGENTS.md`. `bd setup` writes those.
 
 ## Roles
 
@@ -35,19 +35,18 @@ There are no exceptions to the rule that agents do not write in the primary chec
 
 ## Tech stack
 
-- Bash for the `loop/run.sh` launcher and the setup scripts in `skills/dev-env-setup/scripts/`. They must run on macOS bash 3.2 and BSD tools.
-- Python 3.13 for `loop/run.py`, the loop that `loop/run.sh` starts through `uv`. It has no dependencies.
-- Python 3.13 for `loop/watch.py` and `loop/watcher/`, run through `uv`. The display code uses Rich.
-- Markdown for the prompts (`loop/CODER.md`, `loop/REVIEWER.md`, `loop/project.template.md`), the skill (`skills/dev-env-setup/SKILL.md`) and the READMEs
-- pytest and ruff. The tests are in `loop/tests/`.
-- The scripts call `bd`, `git`, `gh`, `jq`, `claude`, `codex`, `agy`, `fw`, `freehand`, `rex` and `timeout`/`gtimeout`
+- Python 3.13 (`src/loop/`), built with `hatchling` and run through `uv`. Uses Rich for watcher display.
+- Markdown for the bundled prompts/templates (`src/loop/data/`), skills (`skills/`), `docs/loop.md`, and `README.md`.
+- pytest, Hypothesis, and ruff (`tests/`).
+- The CLI invokes `bd`, `git`, `gh`, `claude`, `codex`, `agy`, `fw`, `freehand`, `rex`, and `caffeinate` (macOS).
 
 ## Key directories
 
-- `loop/`: the harness source: `run.sh`, `run.py`, `config.py`, `watch.py`, `watcher/`, the role prompts and the project template.
-- `loop/tests/`: the pytest suite.
-- `skills/dev-env-setup/`: the setup skill and its scripts.
-- `.loop/`: the installed copy that runs this loop. Out of scope.
+- `src/loop/`: the `loop` CLI package (`cli.py`, `config.py`, `run.py`, `watch.py`, `queue.py`, `layout.py`, `init.py`, `resume.py`, `resources.py`, `watcher/`, and bundled `data/`).
+- `tests/`: the pytest + Hypothesis suite.
+- `skills/`: Claude Code skills (`dev-env-setup`, `review-bead`).
+- `docs/`: operating guide (`docs/loop.md`) and design notes.
+- `.loop/`: this repository's live loop config/harness. Out of scope.
 
 ## Format commands and gate
 
@@ -60,8 +59,7 @@ uv run ruff format . && uv run ruff check --fix .
 The gate:
 
 ```bash
-uv run ruff format --check . && uv run ruff check . && uv run pytest -q \
-  && printf '%s\n' loop/run.sh skills/dev-env-setup/scripts/*.sh | xargs -n1 bash -n
+uv run ruff format --check . && uv run ruff check . && uv run pytest -q
 ```
 
 ## External services
@@ -70,6 +68,6 @@ GitHub, through `gh` as the account `rbastian` and `git` over the `origin` remot
 
 ## Review method (for the reviewer)
 
-Always run the default method for your engine on every branch: the `/code-review` skill at high effort on `claude`, or `codex exec review` on `codex`. The checks below add to that method. They never replace it. In the `Review summary:` note, give the number of findings that the default method returned.
+Always run the default method for your engine on every branch: the `/code-review` skill at high effort on `claude`, `codex exec review` on `codex`, `agy-review` on `agy`, or `freehand-review` on `freehand`. The checks below add to that method. They never replace it. In the `Review summary:` note, give the number of findings that the default method returned.
 
-If the branch changes `loop/run.sh` or a script in `skills/dev-env-setup/scripts/`, read the diff line by line for bash 3.2 and BSD portability, quoting and `set -euo pipefail` traps. Run the changed path by hand in a scratch git repository when you can do so without the network. If the branch changes a prompt, check that `loop/README.md` and the top-level `README.md` still agree with it.
+If the branch changes a bundled prompt in `src/loop/data/`, check that `docs/loop.md` and the top-level `README.md` still agree with it.
