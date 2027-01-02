@@ -39,7 +39,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from loop import config
-from loop.run import CLAUDE_MODELS, ENGINES, MODEL_EXAMPLES
+from loop.engines import CLAUDE_MODELS, ENGINES, MODEL_EXAMPLES
 
 ROLES = ("coder", "reviewer")
 VALID_MODEL = re.compile(r"^[][A-Za-z0-9._:/@-]*$")
@@ -288,7 +288,7 @@ def pane_commands(
     for role, agent in names.items():
         engine, model = engines[role]
         assigns = (
-            f"LOOP_ENGINE={q(engine)} LOOP_MODEL={q(model)} LOOP_STREAM_LOG=1 "
+            f"LOOP_ENGINE={q(engine)} LOOP_MODEL={q(model)} "
             f"LOOP_SHOW_BEAD=1 LOOP_LOG_DIR={q(log_dir(project, agent))}"
         )
         run = f"{loop} run {role} --project {q(str(project))}"

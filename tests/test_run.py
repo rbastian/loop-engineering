@@ -101,6 +101,7 @@ def setup_loop(tmp_path: Path, agent_body: str = "exit 0\n", agent="claude"):
         "HOME": str(tmp_path),
         "WORK": str(tmp_path),
         "LOOP_OVERLAY": "none",
+        "LOOP_LOG_DIR": str(tmp_path / "logs"),
         "GIT_CEILING_DIRECTORIES": str(tmp_path.parent),
     }
 
@@ -438,14 +439,10 @@ def test_claude_gets_its_flags_and_the_disallowed_tools(tmp_path):
         "--disallowedTools",
         "ScheduleWakeup",
         "CronCreate",
+        "--verbose",
+        "--output-format",
+        "stream-json",
     ]
-
-
-def test_claude_streams_json_with_the_stream_log(tmp_path):
-    env_extra = {"LOOP_STREAM_LOG": "1", "LOOP_LOG_DIR": str(tmp_path / "logs")}
-    result = run_engine(tmp_path, "claude", env_extra)
-    assert result.returncode == 143, result.stdout + result.stderr
-    assert agent_args(tmp_path)[-3:] == ["--verbose", "--output-format", "stream-json"]
 
 
 def test_codex_gets_its_flags(tmp_path):
@@ -465,9 +462,7 @@ def test_codex_gets_its_flags(tmp_path):
 
 
 def test_agy_gets_its_flags(tmp_path):
-    env_extra = {"LOOP_ENGINE": "agy", "LOOP_STREAM_LOG": "1"}
-    env_extra["LOOP_LOG_DIR"] = str(tmp_path / "logs")
-    result = run_engine(tmp_path, "agy", env_extra)
+    result = run_engine(tmp_path, "agy", {"LOOP_ENGINE": "agy"})
     assert result.returncode == 143, result.stdout + result.stderr
     args = agent_args(tmp_path)
     assert args[0] == "-p"
@@ -491,6 +486,9 @@ def test_fw_is_checked_and_gets_the_model_before_the_separator(tmp_path):
         "--disallowedTools",
         "ScheduleWakeup",
         "CronCreate",
+        "--verbose",
+        "--output-format",
+        "stream-json",
     ]
 
 
@@ -527,7 +525,7 @@ def test_freehand_picks_the_provider_from_the_model(tmp_path, model, provider):
     assert result.returncode == 143, result.stdout + result.stderr
     args = agent_args(tmp_path)
     assert args[0] == "-p"
-    assert args[2:] == ["--model", model, *provider]
+    assert args[2:] == ["--model", model, *provider, "--json"]
 
 
 def test_freehand_with_gemini_needs_the_key(tmp_path):
@@ -749,11 +747,7 @@ def test_the_limit_ends_a_session_whose_stdout_a_setsid_child_holds(tmp_path, ag
         "exit 0\n" if agent == "exits at once" else "exec /bin/sleep 301\n"
     )
     env = setup_loop(tmp_path, body)
-    env.update(
-        LOOP_STREAM_LOG="1",
-        LOOP_LOG_DIR=str(tmp_path / "logs"),
-        LOOP_SESSION_TIMEOUT="1s",
-    )
+    env["LOOP_SESSION_TIMEOUT"] = "1s"
     try:
         result = run_loop(loop_cmd(tmp_path), env, tmp_path)
     finally:
@@ -853,7 +847,7 @@ def test_a_log_folder_that_is_not_writable_does_not_stop_the_loop(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
     logs.chmod(0o555)
-    env.update(LOOP_STREAM_LOG="1", LOOP_LOG_DIR=str(logs))
+    env["LOOP_LOG_DIR"] = str(logs)
     try:
         result = run_loop(loop_cmd(tmp_path), env, tmp_path)
     finally:
@@ -865,7 +859,6 @@ def test_a_log_folder_that_is_not_writable_does_not_stop_the_loop(tmp_path):
 
 def test_the_stream_log_starts_with_the_session_line(tmp_path):
     env = setup_loop(tmp_path, "printf '\\377abc\\n'\n")
-    env.update(LOOP_STREAM_LOG="1", LOOP_LOG_DIR=str(tmp_path / "logs"))
     result = subprocess.run(
         loop_cmd(tmp_path),
         check=False,
@@ -929,6 +922,35 @@ def test_the_startup_block_names_a_local_prompt(tmp_path):
     (tmp_path / "proj/.loop/project.md").write_text("facts\n")
     result = run_loop(loop_cmd(tmp_path), env, tmp_path)
     assert "prompt   .loop/CODER.md + .loop/project.md\n" in result.stdout
+
+
+@pytest.mark.parametrize("log_dir", [None, ""])
+def test_the_log_dir_defaults_to_tmp_loop_sessions(
+    tmp_path, monkeypatch, capsys, log_dir
+):
+    env = setup_loop(tmp_path)
+    for name in ("LOOP_ENGINE", "BEADS_ACTOR", "GH_TOKEN"):
+        monkeypatch.setenv(name, "")
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    if log_dir is None:
+        monkeypatch.delenv("LOOP_LOG_DIR")
+    else:
+        monkeypatch.setenv("LOOP_LOG_DIR", log_dir)
+    loop = loop_run.Loop("coder", tmp_path / "proj")
+    loop.startup()
+    assert loop.log_dir == "/tmp/loop-sessions"
+    out = capsys.readouterr().out
+    assert "logs     /tmp/loop-sessions\n" in out
+    assert "logs     off" not in out
+
+
+def test_the_startup_block_always_names_the_log_dir(tmp_path):
+    env = setup_loop(tmp_path)
+    result = run_loop(loop_cmd(tmp_path), env, tmp_path)
+    assert f"logs     {tmp_path / 'logs'}\n" in result.stdout
+    assert "logs     off" not in result.stdout
+    assert (tmp_path / "logs/current.jsonl").is_symlink()
 
 
 # --- AC4: the cost note ---------------------------------------------------
@@ -995,7 +1017,6 @@ def test_a_streamed_session_gets_a_cost_note(tmp_path):
     fixture = FIXTURES / "claude.jsonl"
     # The fixture's own session line is skipped: the loop writes its own.
     env = setup_loop(tmp_path, f"tail -n +2 '{fixture}'\n")
-    env.update(LOOP_STREAM_LOG="1", LOOP_LOG_DIR=str(tmp_path / "logs"))
     result = run_loop(loop_cmd(tmp_path), env, tmp_path)
     assert result.returncode == 143, result.stdout + result.stderr
     calls = (tmp_path / "bd.calls").read_text().splitlines()
@@ -1232,15 +1253,14 @@ def test_agy_gets_the_model_and_the_effort(tmp_path):
         "gemini-4-neon",
         "--effort",
         "medium",
+        "--output-format",
+        "stream-json",
     ]
 
 
-@pytest.mark.parametrize("stream_log", [True, False])
 @pytest.mark.parametrize("effort", ["high", ""])
-def test_freehand_gets_effort_and_json_only_when_set(tmp_path, stream_log, effort):
+def test_freehand_gets_effort_only_when_set_and_json_always(tmp_path, effort):
     env_extra = {"LOOP_ENGINE": "freehand", "LOOP_MODEL": "gpt-6.2-sol"}
-    if stream_log:
-        env_extra.update(LOOP_STREAM_LOG="1", LOOP_LOG_DIR=str(tmp_path / "logs"))
     if effort:
         env_extra["LOOP_EFFORT"] = effort
     result = run_engine(tmp_path, "freehand", env_extra)
@@ -1248,8 +1268,7 @@ def test_freehand_gets_effort_and_json_only_when_set(tmp_path, stream_log, effor
     expected = ["--model", "gpt-6.2-sol", "--provider", "openai-responses"]
     if effort:
         expected += ["--effort", effort]
-    if stream_log:
-        expected.append("--json")
+    expected.append("--json")
     assert agent_args(tmp_path)[2:] == expected
 
 

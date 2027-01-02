@@ -28,9 +28,10 @@ Environment (an empty value counts as unset):
   LOOP_OVERLAY         The overlay file (default .loop/project.md in the
                        primary checkout; "none" disables it).
   LOOP_PRINT_PROMPT=1  Print the combined prompt and exit.
-  LOOP_STREAM_LOG=1    Tee each session's JSONL to $LOOP_LOG_DIR/<time>.jsonl
-                       (default /tmp/loop-sessions), keep a current.jsonl
-                       link, and append a "Session cost:" note to the bead.
+  LOOP_LOG_DIR         Where each session's JSONL goes, as <time>.jsonl with
+                       a current.jsonl link to the newest (default
+                       /tmp/loop-sessions). After each session, the loop
+                       appends a "Session cost:" note to the bead.
   LOOP_SHOW_BEAD=1     Run bd show for each in-progress bead between sessions.
   LOOP_KEEP_AWAKE=1    Run each session under caffeinate -i.
 
@@ -58,25 +59,24 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn
 
-from loop import config, resources
+from loop import config, engines, resources
+from loop.engines import (  # noqa: F401 - re-exported for compatibility
+    CLAUDE_DISALLOWED_TOOLS,
+    CLAUDE_MODELS,
+    ENGINES,
+    MODEL_EXAMPLES,
+    PrereqError,
+    ResolveError,
+    freehand_provider_args,
+    resolve_engine_model,
+)
 from loop.watcher.core import label
 
 ROLE_FILES = {"coder": "CODER.md", "reviewer": "REVIEWER.md"}
 
-ENGINES = config.ALLOWED["coder.engine"]
-
-# The model of the claude engine when neither LOOP_MODEL nor loop.toml gives one.
-CLAUDE_MODELS = {"coder": "claude-opus-5-5", "reviewer": "claude-sonnet-5-5"}
-
-# An example model for the error of each engine that needs one.
-MODEL_EXAMPLES = {"fw": "deepseek-flash-latest[1m]", "freehand": "claude-opus-5-5"}
-
 # Exit on Ctrl-C during startup and pauses as well as during an agent session.
 # TERM and HUP exit with their own codes.
 EXIT_CODES = {signal.SIGINT: 130, signal.SIGTERM: 143, signal.SIGHUP: 129}
-
-# A scheduled wakeup keeps claude -p alive after its final result.
-CLAUDE_DISALLOWED_TOOLS = ["ScheduleWakeup", "CronCreate"]
 
 
 class LoopExit(BaseException):
@@ -86,11 +86,6 @@ class LoopExit(BaseException):
     def __init__(self, code: int) -> None:
         super().__init__(code)
         self.code = code
-
-
-class ResolveError(Exception):
-    """The engine or the model cannot be resolved. The message is the error
-    line."""
 
 
 # The exit code of the first signal. A signal handler sets it before it raises
@@ -220,30 +215,6 @@ def build_prompt(
     return "\n\n".join(parts) + "\n"
 
 
-def resolve_engine_model(
-    role: str, role_engine: str, role_model: str, env_engine: str, env_model: str
-) -> tuple[str, str]:
-    """The engine and the model of the sessions. The role's model from
-    loop.toml applies only on the role's own engine, so that a model of one
-    engine never reaches another. Raises ResolveError."""
-    engine = env_engine or role_engine
-    if engine not in ENGINES:
-        raise ResolveError(
-            f"ERROR: LOOP_ENGINE must be {', '.join(ENGINES[:-1])} or {ENGINES[-1]} (got: {engine})"
-        )
-    model = env_model or (role_model if engine == role_engine else "")
-    if model:
-        return engine, model
-    if engine == "claude":
-        return engine, CLAUDE_MODELS[role]
-    if engine in MODEL_EXAMPLES:
-        raise ResolveError(
-            f"ERROR: LOOP_ENGINE={engine} needs LOOP_MODEL, for example {MODEL_EXAMPLES[engine]}"
-        )
-    # codex and agy: the CLI's default model.
-    return engine, ""
-
-
 def pause(seconds: int) -> None:
     """A killed or failed sleep must not end the loop (lpe-qi4)."""
     run(["sleep", str(seconds)])
@@ -263,29 +234,6 @@ def duration_seconds(text: str) -> int | None:
         return None
     mult = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[match.group(2)]
     return int(match.group(1)) * mult
-
-
-# Freehand does not infer the provider from the model name, so the model
-# prefix picks it. Returns the provider arguments, and the variable that must
-# hold the API key (empty when freehand login stored the credentials). Exits 1
-# on an unknown prefix.
-def freehand_provider_args(model: str) -> tuple[list[str], str]:
-    if model.startswith("claude-"):
-        return ["--provider", "anthropic"], ""
-    if model.startswith("gpt-"):
-        return ["--provider", "openai-responses"], ""
-    if model.startswith("gemini-"):
-        return [
-            "--provider",
-            "openai-chat",
-            "--api-base",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-            "--api-key-env",
-            "GEMINI_API_KEY",
-        ], "GEMINI_API_KEY"
-    die(
-        f"ERROR: LOOP_ENGINE=freehand cannot choose a provider for model {model}; use a claude-*, gpt-* or gemini-* model"
-    )
 
 
 def logical_cwd() -> str:
@@ -534,25 +482,23 @@ class Loop:
 
         self.agent = role_values["name"]
         self.session_timeout = env.get("LOOP_SESSION_TIMEOUT") or "2h"
-        self.effort = env.get("LOOP_EFFORT") or ""
 
-        if self.effort not in ("", "low", "medium", "high"):
-            die(f"ERROR: LOOP_EFFORT must be low, medium or high (got: {self.effort})")
-
+        # The engine, the model, the effort and a freehand model's prefix
+        # stop the loop here, also with LOOP_PRINT_PROMPT.
         try:
-            self.engine, self.model = resolve_engine_model(
+            self.effort = engines.validate_effort(env.get("LOOP_EFFORT") or "")
+            self.engine, self.model = engines.resolve_engine_model(
                 self.role,
                 role_values["engine"],
                 role_values["model"],
                 env.get("LOOP_ENGINE") or "",
                 env.get("LOOP_MODEL") or "",
             )
+            self.freehand_args: list[str] = []
+            if self.engine == "freehand":
+                self.freehand_args = engines.freehand_provider_args(self.model)[0]
         except ResolveError as error:
             die(str(error))
-        self.freehand_args: list[str] = []
-        key_env = ""
-        if self.engine == "freehand":
-            self.freehand_args, key_env = freehand_provider_args(self.model)
 
         limit = duration_seconds(self.session_timeout)
         if limit is None:
@@ -595,36 +541,15 @@ class Loop:
             write_out(self.prompt())
             raise SystemExit(0)
 
-        # fw starts Claude Code against the Fireworks endpoint. Its --check
-        # makes sure that the key and the model are set up, calls no model and
-        # costs no tokens. Its output is discarded when it passes.
-        if self.engine == "fw":
-            if not command_v("fw"):
-                die("ERROR: LOOP_ENGINE=fw needs fw on PATH (usually ~/.local/bin/fw)")
-            check = subprocess.run(
-                ["fw", "--model", self.model, "--check"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
-            if check.returncode != 0:
-                error = check.stderr.decode("utf-8", "surrogateescape").rstrip("\n")
-                die(f"ERROR: fw --model {self.model} --check failed:", error)
+        # The fw and freehand binaries and keys, after LOOP_PRINT_PROMPT, so
+        # that printing the prompt needs neither. No model is called here.
+        try:
+            engines.check_prerequisites(self.engine, self.model)
+        except ResolveError as error:
+            die(str(error))
+        except PrereqError as error:
+            die(*error.lines)
 
-        # Freehand reads the Anthropic and OpenAI credentials that freehand
-        # login stored. Only Gemini needs a key in the environment
-        # (key_env). No model is called here.
-        if self.engine == "freehand":
-            if not command_v("freehand"):
-                die(
-                    "ERROR: LOOP_ENGINE=freehand needs freehand on PATH (install it with: uv tool install freehand-ai)"
-                )
-            if key_env and not env.get(key_env):
-                die(
-                    f"ERROR: LOOP_ENGINE=freehand with model {self.model} needs {key_env} in the environment"
-                )
-
-        self.stream_log = bool(env.get("LOOP_STREAM_LOG"))
         self.log_dir = env.get("LOOP_LOG_DIR") or "/tmp/loop-sessions"
         self.keep_awake = False
         if env.get("LOOP_KEEP_AWAKE"):
@@ -720,15 +645,12 @@ class Loop:
             prompt = f"bundled {ROLE_FILES[self.role]}"
         else:
             prompt = self.show_path(str(source))
-        logs = "off"
-        if self.stream_log:
-            logs = self.show_path(self.log_dir)
         timeout = self.session_timeout if self.session_limit > 0 else "none"
         rows = [
             ("harness", self.label),
             ("ship", ship),
             ("prompt", f"{prompt} + {overlay}"),
-            ("logs", logs),
+            ("logs", self.show_path(self.log_dir)),
             ("timeout", timeout),
             ("version", importlib.metadata.version("loop-engineering")),
         ]
@@ -806,54 +728,15 @@ class Loop:
 
     def agent_cmd(self, prompt: str) -> list[str]:
         """The agent command for one session. Built per session, because the
-        prompt is re-read each iteration. claude needs two flags to emit the
-        JSONL that codex exec --json emits on its own, so only it reads
-        LOOP_STREAM_LOG here. fw runs Claude Code and passes everything after
-        -- to it, but it sets the model itself and rejects --model there."""
-        model, effort = self.model, self.effort
-        stream = self.stream_log
-        if self.engine == "codex":
-            cmd = [
-                "codex",
-                "exec",
-                "--json",
-                "--dangerously-bypass-approvals-and-sandbox",
-            ]
-            if model:
-                cmd += ["-m", model]
-            if effort:
-                cmd += ["-c", f"model_reasoning_effort={effort}"]
-            cmd += [prompt]
-        elif self.engine == "agy":
-            cmd = ["agy", "-p", prompt, "--dangerously-skip-permissions"]
-            if model:
-                cmd += ["--model", model]
-            if effort:
-                cmd += ["--effort", effort]
-            if stream:
-                cmd += ["--output-format", "stream-json"]
-        elif self.engine == "freehand":
-            # Freehand prints one JSON event per line with --json. Without it,
-            # the summary goes to stdout and the activity to stderr.
-            cmd = ["freehand", "-p", prompt, "--model", model, *self.freehand_args]
-            if effort:
-                cmd += ["--effort", effort]
-            if stream:
-                cmd += ["--json"]
-        else:
-            if self.engine == "fw":
-                cmd = ["fw", "--model", model, "--", "-p", prompt]
-            else:
-                cmd = ["claude", "-p", prompt, "--model", model]
-            if effort:
-                cmd += ["--effort", effort]
-            cmd += ["--dangerously-skip-permissions"]
-            cmd += ["--disallowedTools", *CLAUDE_DISALLOWED_TOOLS]
-            if stream:
-                cmd += ["--verbose", "--output-format", "stream-json"]
-        if self.keep_awake:
-            cmd = ["caffeinate", "-i", *cmd]
-        return cmd
+        prompt is re-read each iteration."""
+        return engines.build_command(
+            self.engine,
+            self.model,
+            self.effort,
+            prompt,
+            keep_awake=self.keep_awake,
+            freehand_args=self.freehand_args,
+        )
 
     # Runs CMD under the watchdog, copying its stdout to SESSION_LOG when it
     # is set. Returns the agent's exit code, or 124 when the limit passed.
@@ -968,9 +851,8 @@ class Loop:
                 say("")
 
             # The beads this agent holds as the session starts: the fallback
-            # for a session whose log names no bead (see record_cost), which
-            # runs only with a stream log.
-            held = self.in_progress_ids() if self.stream_log else []
+            # for a session whose log names no bead (see record_cost).
+            held = self.in_progress_ids()
 
             say(
                 "",
@@ -982,36 +864,33 @@ class Loop:
 
             # The session's exit code never stops the loop: one bad session
             # (API blip, rate limit, timeout) must not turn into a dead daemon.
-            session_log = ""
-            if self.stream_log:
-                # A problem with the log never stops the loop: each step
-                # prints its error, and the session still runs.
-                log_dir = self.log_dir
-                with logged(log_dir):
-                    os.makedirs(log_dir, exist_ok=True)
-                session_log = f"{log_dir}/{datetime.now():%Y%m%d-%H%M%S}.jsonl"
-                with logged(f"{log_dir}/current.jsonl"):
-                    point_link(session_log, f"{log_dir}/current.jsonl")
-                say(f"Stream log: {session_log} (tail -f {log_dir}/current.jsonl)")
-                # The watcher reads this first line for the engine, the model
-                # and the start time: codex exec names no model in its own
-                # JSON even when -m was passed, and its events carry no
-                # timestamps at all. json.dumps keeps the JSON valid whatever
-                # the values hold, and the session is APPENDED below, after
-                # this line.
-                started = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
-                with logged(session_log):
-                    Path(session_log).write_bytes(
-                        session_line(self.engine, self.model, started)
-                    )
+            # A problem with the log never stops the loop either: each step
+            # prints its error, and the session still runs.
+            log_dir = self.log_dir
+            with logged(log_dir):
+                os.makedirs(log_dir, exist_ok=True)
+            session_log = f"{log_dir}/{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+            with logged(f"{log_dir}/current.jsonl"):
+                point_link(session_log, f"{log_dir}/current.jsonl")
+            say(f"Stream log: {session_log} (tail -f {log_dir}/current.jsonl)")
+            # The watcher reads this first line for the engine, the model
+            # and the start time: codex exec names no model in its own
+            # JSON even when -m was passed, and its events carry no
+            # timestamps at all. json.dumps keeps the JSON valid whatever
+            # the values hold, and the session is APPENDED below, after
+            # this line.
+            started = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
+            with logged(session_log):
+                Path(session_log).write_bytes(
+                    session_line(self.engine, self.model, started)
+                )
             session_exit = self.run_session(cmd, session_log)
 
             if session_exit == 124:
                 say(f"{self.engine} session timed out after {self.session_timeout}")
             else:
                 say(f"{self.engine} exited with {session_exit}")
-            if session_log:
-                self.record_cost(session_log, held)
+            self.record_cost(session_log, held)
             say(f"=== {now()} === Session ended ===", "")
 
             pause(30)
