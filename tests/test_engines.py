@@ -15,6 +15,8 @@ from hypothesis import strategies as st
 
 from loop import config, engines
 
+from .test_run import write_exe
+
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = engines.ENGINES
 EFFORTS = engines.EFFORTS
@@ -35,11 +37,6 @@ GEMINI_ARGS = [
     "--api-key-env",
     "GEMINI_API_KEY",
 ]
-
-
-def write_exe(path: Path, body: str) -> None:
-    path.write_text("#!/bin/bash\n" + body)
-    path.chmod(0o755)
 
 
 def fake_path(tmp_path: Path, **tools: str) -> dict[str, str]:

@@ -243,8 +243,8 @@ def is_code_review_skill(skill: str) -> bool:
     return name == "code-review" or name.endswith(":code-review")
 
 
-def claude_review(events: Iterator[dict]) -> tuple[bool, str]:
-    for event in events:
+def claude_review(stream: Iterator[dict]) -> tuple[bool, str]:
+    for event in stream:
         if event.get("type") != "assistant":
             continue
         content = dict_at(event, "message").get("content")
@@ -261,8 +261,8 @@ def claude_review(events: Iterator[dict]) -> tuple[bool, str]:
     return False, "no code-review Skill call found in session log"
 
 
-def codex_review(events: Iterator[dict]) -> tuple[bool, str]:
-    for event in events:
+def codex_review(stream: Iterator[dict]) -> tuple[bool, str]:
+    for event in stream:
         if event.get("type") not in ("item.started", "item.completed"):
             continue
         item = dict_at(event, "item")
@@ -274,11 +274,11 @@ def codex_review(events: Iterator[dict]) -> tuple[bool, str]:
     return False, "no codex exec review command found in session log"
 
 
-def agy_review(events: Iterator[dict]) -> tuple[bool, str]:
+def agy_review(stream: Iterator[dict]) -> tuple[bool, str]:
     """Precedence over the whole file: a subagent, then the code-review
     skill's SKILL.md, then a git diff together with a file read."""
     subagent = skill = diff = read = False
-    for event in events:
+    for event in stream:
         if event.get("event") != "step_update":
             continue
         step = dict_at(event, "step_update")
@@ -312,10 +312,10 @@ def agy_review(events: Iterator[dict]) -> tuple[bool, str]:
     return False, "no agy review method found in session log"
 
 
-def freehand_review(events: Iterator[dict]) -> tuple[bool, str]:
+def freehand_review(stream: Iterator[dict]) -> tuple[bool, str]:
     """A git diff and another inspection, each in its own tool call."""
     saw_diff = saw_other_inspection = False
-    for event in events:
+    for event in stream:
         if event.get("type") != "tool_start":
             continue
         name = event.get("name")

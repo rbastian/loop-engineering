@@ -545,8 +545,6 @@ class Loop:
         # that printing the prompt needs neither. No model is called here.
         try:
             engines.check_prerequisites(self.engine, self.model)
-        except ResolveError as error:
-            die(str(error))
         except PrereqError as error:
             die(*error.lines)
 
@@ -738,8 +736,8 @@ class Loop:
             freehand_args=self.freehand_args,
         )
 
-    # Runs CMD under the watchdog, copying its stdout to SESSION_LOG when it
-    # is set. Returns the agent's exit code, or 124 when the limit passed.
+    # Runs CMD under the watchdog, copying its stdout to SESSION_LOG.
+    # Returns the agent's exit code, or 124 when the limit passed.
     def run_session(self, cmd: list[str], session_log: str) -> int:
         global DEFER_SIGNALS
         start = date_seconds()
@@ -752,7 +750,7 @@ class Loop:
                 proc = subprocess.Popen(
                     cmd,
                     stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE if session_log else None,
+                    stdout=subprocess.PIPE,
                     process_group=0,
                 )
             except OSError as error:
@@ -769,21 +767,20 @@ class Loop:
                 return code
             if self.session_limit > 0:
                 watchdog = Watchdog(proc, self.session_limit, start)
-            if session_log:
-                log = open_log(session_log)
-                try:
-                    copy_output(
-                        proc.stdout,
-                        [sys.stdout.buffer, *filter(None, [log])],
-                        watchdog.fired_fd if watchdog else None,
-                    )
-                finally:
-                    # On a full disk the close fails again, because the
-                    # buffer still holds the bytes of a failed flush.
-                    if log is not None:
-                        with logged(session_log):
-                            log.close()
-                proc.stdout.close()
+            log = open_log(session_log)
+            try:
+                copy_output(
+                    proc.stdout,
+                    [sys.stdout.buffer, *filter(None, [log])],
+                    watchdog.fired_fd if watchdog else None,
+                )
+            finally:
+                # On a full disk the close fails again, because the buffer
+                # still holds the bytes of a failed flush.
+                if log is not None:
+                    with logged(session_log):
+                        log.close()
+            proc.stdout.close()
             code = exit_status(proc.wait())
             fired = watchdog.stop() if watchdog else False
             check_stop()
