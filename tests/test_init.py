@@ -10,7 +10,6 @@ of the live loops.
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -25,12 +24,9 @@ END = init.INTERACTIVE_END
 NAMES = ["--coder", "Tester", "--reviewer", "Checker", "--human", "Rob Tester"]
 BASE = ["--prefix", "tst", "--github-account", "octo", *NAMES]
 
-FAKE = """#!{python}
-import os, sys
-with open(os.environ["FAKE_LOG"], "a") as log:
-    log.write(os.path.basename(sys.argv[0]) + " " + " ".join(sys.argv[1:]) + "\\n")
-if sys.argv[1:3] == ["list", "--json"]:
-    print("[]")
+FAKE = """#!/bin/sh
+echo "${0##*/} $*" >>"$FAKE_LOG"
+[ "$1 $2" = "list --json" ] && echo '[]'
 """
 
 
@@ -41,7 +37,7 @@ def env(tmp_path, monkeypatch):
     bin_dir.mkdir()
     (bin_dir / "git").write_text(f'#!/bin/sh\nexec "{GIT}" "$@"\n')
     for name in ("bd", "gh", "claude", "codex"):
-        (bin_dir / name).write_text(FAKE.format(python=sys.executable))
+        (bin_dir / name).write_text(FAKE + "exit 0\n")
     for path in bin_dir.iterdir():
         path.chmod(0o755)
     log = tmp_path / "fake.log"
@@ -291,10 +287,7 @@ def test_existing_loop_branch_is_reused(env, tmp_path, capsys):
 
 def test_a_failing_bd_in_a_worktree_exits_1(env, tmp_path, capsys):
     project = repo_with_origin(tmp_path)
-    (env["bin"] / "bd").write_text(
-        FAKE.format(python=sys.executable)
-        + "if sys.argv[1:2] == ['list']:\n    sys.exit(4)\n"
-    )
+    (env["bin"] / "bd").write_text(FAKE + '[ "$1" = list ] && exit 4\nexit 0\n')
     code, _, err = run_init(capsys, str(project), *BASE)
     assert code == 1
     assert "bd list --json" in err

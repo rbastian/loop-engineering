@@ -33,11 +33,12 @@ import sys
 from pathlib import Path
 
 from loop import config, resources
+from loop.layout import VALID_MODEL
+from loop.run import ENGINES
 
 INTERACTIVE_BEGIN = "<!-- BEGIN LOOP INTERACTIVE -->"
 INTERACTIVE_END = "<!-- END LOOP INTERACTIVE -->"
 DOCS = ("CLAUDE.md", "AGENTS.md")
-ENGINES = config.ALLOWED["coder.engine"]
 GITIGNORE_RULES = (".loop/*", "!.loop/project.md")
 SKILL_DEST = ".claude/skills/review-bead/SKILL.md"
 AGENT_DEST = ".claude/agents/cold-reader.md"
@@ -48,7 +49,6 @@ SETUP_FILES = (".gitignore", ".loop/project.md", *DOCS, SKILL_DEST, AGENT_DEST)
 PREFIX_RE = re.compile(r"[a-z]([a-z0-9]|[-_][a-z0-9])*")
 AGENT_RE = re.compile(r"[A-Za-z]+")
 ACCOUNT_RE = re.compile(r"[A-Za-z0-9-]+")
-MODEL_RE = re.compile(r"[][A-Za-z0-9._:/@-]*")
 
 # flag dest -> key path in loop.toml
 FLAG_KEYS = {
@@ -62,6 +62,17 @@ FLAG_KEYS = {
     "reviewer_engine": "reviewer.engine",
     "reviewer_model": "reviewer.model",
     "harness_version": "project.harness_version",
+}
+
+# The defaults of a new project's flags, the ones that the --help text names.
+NEW_DEFAULTS = {
+    "coder": "Ralph",
+    "reviewer": "Alice",
+    "coder_engine": "claude",
+    "coder_model": "",
+    "reviewer_engine": "claude",
+    "reviewer_model": "",
+    "harness_version": "",
 }
 
 
@@ -89,7 +100,7 @@ def check_github_account(account: str) -> str | None:
 
 
 def check_model(model: str) -> str | None:
-    if MODEL_RE.fullmatch(model):
+    if VALID_MODEL.fullmatch(model):
         return None
     return f"a model must be letters, digits and . _ : / @ - [ ] (got: {model!r})"
 
@@ -353,17 +364,10 @@ def _values(args: argparse.Namespace, project: Path, toml: Path) -> dict:
                 )
         errors = []
     else:
-        args.human = args.human if args.human is not None else _default_human()
-        for dest, default in (
-            ("coder", "Ralph"),
-            ("reviewer", "Alice"),
-            ("coder_engine", "claude"),
-            ("coder_model", ""),
-            ("reviewer_engine", "claude"),
-            ("reviewer_model", ""),
-            ("harness_version", ""),
-        ):
+        defaults = {**NEW_DEFAULTS, "human": None}
+        for dest, default in defaults.items():
             if getattr(args, dest) is None:
+                default = default if dest != "human" else _default_human()
                 setattr(args, dest, default)
         errors = check_new(args)
         if errors:
@@ -436,10 +440,8 @@ def _write_gitignore(project: Path) -> None:
     if all(rule in lines for rule in GITIGNORE_RULES):
         print(".gitignore has the .loop/ rules")
         return
-    if text and not text.endswith("\n"):
-        text += "\n"
     if text:
-        text += "\n"
+        text += ("" if text.endswith("\n") else "\n") + "\n"
     text += "# Loop local configuration; only project.md is shared\n"
     text += "".join(rule + "\n" for rule in GITIGNORE_RULES)
     path.write_text(text, encoding="utf-8", newline="")
@@ -512,21 +514,20 @@ def _worktrees(project: Path, values: dict, push: bool) -> None:
         _step("push main")
         _run(["git", "push", "-q", "-u", "origin", "main"], project)
 
-    _step(f"{coder['name']}'s worktree")
-    tree = Path(coder["worktree"])
-    if (tree / ".git").exists():
-        print(f"exists: {tree}")
-    elif _ok(["git", "show-ref", "--verify", "-q", "refs/heads/loop"], project):
-        _run(["git", "worktree", "add", "-q", str(tree), "loop"], project)
+    coder_tree, reviewer_tree = coder["worktree"], reviewer["worktree"]
+    if _ok(["git", "show-ref", "--verify", "-q", "refs/heads/loop"], project):
+        coder_add = [coder_tree, "loop"]
     else:
-        _run(["git", "worktree", "add", "-q", "-b", "loop", str(tree), "main"], project)
-
-    _step(f"{reviewer['name']}'s worktree")
-    tree = Path(reviewer["worktree"])
-    if (tree / ".git").exists():
-        print(f"exists: {tree}")
-    else:
-        _run(["git", "worktree", "add", "-q", "--detach", str(tree), "main"], project)
+        coder_add = ["-b", "loop", coder_tree, "main"]
+    for role, add in (
+        (coder, coder_add),
+        (reviewer, ["--detach", reviewer_tree, "main"]),
+    ):
+        _step(f"{role['name']}'s worktree")
+        if (Path(role["worktree"]) / ".git").exists():
+            print(f"exists: {role['worktree']}")
+        else:
+            _run(["git", "worktree", "add", "-q", *add], project)
 
     _step("check")
     for role in (coder, reviewer):
