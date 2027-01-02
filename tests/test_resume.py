@@ -4,6 +4,7 @@
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -110,7 +111,6 @@ def test_resume_writes_the_note_and_reassigns(project, capsys, to, state):
         ["note", "lpe-1", f"Decision from {HUMAN}: Use plan B"],
         ["update", "lpe-1", f"--assignee={AGENTS[to]}"],
     ]
-    assert not any(args[0] == "set-state" for args, _, _ in run_bd.calls)
     out = capsys.readouterr().out
     assert f"Resumed lpe-1 -> {AGENTS[to]} (state {state} unchanged)" in out
 
@@ -201,13 +201,14 @@ def test_a_failing_bd_state_exits_1(project, capsys):
     assert "locked" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("step", ["note", "update"])
-def test_a_failing_mutation_exits_1(project, capsys, step):
+@pytest.mark.parametrize(
+    ("step", "ran"), [("note", ["note"]), ("update", ["note", "update"])]
+)
+def test_a_failing_mutation_exits_1(project, capsys, step, ran):
     run_bd = fake_bd(fail=(step,))
     assert run(project, run_bd=run_bd) == 1
     assert "failed" in capsys.readouterr().err
-    if step == "note":
-        assert [a[0] for a in mutations(run_bd)] == ["note"]
+    assert [a[0] for a in mutations(run_bd)] == ran
 
 
 @pytest.mark.parametrize(("bead", "note"), [(" ", "x"), ("lpe-1", ""), ("lpe-1", " ")])
@@ -237,8 +238,6 @@ def test_an_invalid_loop_toml_exits_1(project, capsys):
 
 
 def test_a_project_subdirectory_resolves_to_the_primary_checkout(project):
-    import subprocess
-
     subprocess.run(["git", "init", "-q", str(project)], check=True)
     sub = project / "src"
     sub.mkdir()

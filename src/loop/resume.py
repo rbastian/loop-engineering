@@ -18,8 +18,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from loop import config
+from loop.run import project_dir_of
 
 RunBd = Callable[[list[str], Path, dict[str, str]], tuple[int, str]]
+# RunBd with the project and the environment bound.
+Bd = Callable[[list[str]], tuple[int, str]]
 
 # role -> the loop states from which that role can take the bead back.
 RESUMABLE = {
@@ -55,16 +58,7 @@ def _default_run_bd(args: list[str], cwd: Path, env: dict[str, str]) -> tuple[in
     return 0, result.stdout
 
 
-def _project_dir(given: str | None) -> Path:
-    if given is None:
-        return config.find_project_dir()
-    path = Path(given)
-    if (path / ".loop" / "loop.toml").is_file():
-        return path.resolve()
-    return config.find_project_dir(path)
-
-
-def _read_bead(bead_id: str, bd: Callable[[list[str]], tuple[int, str]]) -> dict:
+def _read_bead(bead_id: str, bd: Bd) -> dict:
     code, output = bd(["show", bead_id, "--json"])
     if code != 0:
         raise ResumeError(f"bd show {bead_id} failed: {output.strip()}")
@@ -84,7 +78,7 @@ def _is_unset(value: str) -> bool:
     return value in ("", "none") or value.startswith("(no ")
 
 
-def _loop_state(bead_id: str, bead: dict, bd) -> str:
+def _loop_state(bead_id: str, bead: dict, bd: Bd) -> str:
     """The bead's loop state, or "" when it has none."""
     code, output = bd(["state", bead_id, "loop"])
     if code != 0:
@@ -120,11 +114,9 @@ def _parser() -> argparse.ArgumentParser:
 def _resume(args: argparse.Namespace, run_bd: RunBd) -> str:
     """Resume the bead. Return the confirmation line."""
     try:
-        project = _project_dir(args.project)
+        project = project_dir_of(args.project)
         values = config.load(config.config_path(project))
-    except FileNotFoundError as error:
-        raise ResumeError(str(error)) from None
-    except config.ConfigError as error:
+    except (FileNotFoundError, config.ConfigError) as error:
         raise ResumeError(str(error)) from None
     human = values["project"]["human"]
     agent = values[args.to]["name"]
